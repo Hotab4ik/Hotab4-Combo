@@ -1,6 +1,7 @@
--- Hotab4 Combo v0.12.2
+-- Hotab4 Combo v0.12.3
+-- Adler32: 255401018
 
-local DC_VERSION = "0.12.2"
+local DC_VERSION = "0.12.3"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7339,7 +7340,7 @@ local queueOK,queueTimer = pcall(function()
     local group = PAGES.group("Комбо", "Match search")
     group:ForceLocalization("Поиск игры")
     local enabled = group:Switch("Автопоиск", false)
-    group:Label("Балаган безумия • v0.12.2")
+    group:Label("Балаган безумия • v0.12.3")
     local hour = group:Slider("До часа", 0, 23, 23, "%02d")
     local minute = group:Slider("До минуты", 0, 59, 0, "%02d")
     local info = group:Label("Поиск выключен")
@@ -7519,7 +7520,7 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.2"
+  local version="0.12.3"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
@@ -7581,9 +7582,21 @@ do
   local function install()
    if not data or reloadAt then return end
    if not io or not io.open then return show("Lua запрещает доступ к файлам") end
-   if type(load)~="function" then return show("Проверка кода недоступна") end
-   local valid,chunk=pcall(load,data,"@Hotab4_Combo.lua","t",{})
-   if not valid or not chunk or data:gsub("%s+$",""):sub(-#'return combo')~='return combo' then
+   local clean=data:gsub("\r\n","\n")
+   local expected=clean:match("^[^\n]+\n%-%- Adler32: (%d+)\n")
+   if not expected then return show("Нет контрольной суммы • повтори проверку") end
+   local body=clean:gsub("\n%-%- Adler32: %d+\n","\n",1)
+   local a,b=1,0
+   for i=1,#body do
+    a=(a+body:byte(i))%65521
+    b=(b+a)%65521
+   end
+   if b*65536+a~=tonumber(expected) then return show("Ошибка контрольной суммы") end
+   if type(load)=="function" then
+    local ok,chunk=pcall(load,data,"@Hotab4_Combo.lua","t",{})
+    if not ok or not chunk then return show("Ошибка проверки Lua") end
+   end
+   if data:gsub("%s+$",""):sub(-#'return combo')~='return combo' then
     return show("Ошибка проверки файла")
    end
    local ok,result=pcall(save)
