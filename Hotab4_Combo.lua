@@ -1,7 +1,7 @@
--- Hotab4 Combo v0.12.3
--- Adler32: 255401018
+-- Hotab4 Combo v0.12.4
+-- Adler32: 2227830267
 
-local DC_VERSION = "0.12.3"
+local DC_VERSION = "0.12.4"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7340,7 +7340,6 @@ local queueOK,queueTimer = pcall(function()
     local group = PAGES.group("Комбо", "Match search")
     group:ForceLocalization("Поиск игры")
     local enabled = group:Switch("Автопоиск", false)
-    group:Label("Балаган безумия • v0.12.3")
     local hour = group:Slider("До часа", 0, 23, 23, "%02d")
     local minute = group:Slider("До минуты", 0, 59, 0, "%02d")
     local info = group:Label("Поиск выключен")
@@ -7520,7 +7519,7 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.3"
+  local version="0.12.4"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
