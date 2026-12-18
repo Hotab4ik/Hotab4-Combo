@@ -1,6 +1,6 @@
--- Hotab4 Combo v0.10
+-- Hotab4 Combo v0.11
 
-local DC_VERSION = "0.10"
+local DC_VERSION = "0.11"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7339,7 +7339,7 @@ local queueOK,queueTimer = pcall(function()
     local group = PAGES.group("Комбо", "Match search")
     group:ForceLocalization("Поиск игры")
     local enabled = group:Switch("Автопоиск", false)
-    group:Label("Балаган безумия • v0.10")
+    group:Label("Балаган безумия • v0.11")
     local hour = group:Slider("До часа", 0, 23, 23, "%02d")
     local minute = group:Slider("До минуты", 0, 59, 0, "%02d")
     local info = group:Label("Поиск выключен")
@@ -7518,11 +7518,15 @@ function combo.OnUpdate()
     if not sniperModule.OnUpdate() then updateCombo() end
 end
 do
- local function setupUpdates(group)
-  local version="0.10"
-  local idle="Hotab4 Combo  v"..version
+ local function setupUpdates()
+  local version="0.11"
+  local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
+  group:ForceLocalization("Обновления")
+  local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
+  auto:ToolTip("Проверка GitHub при запуске и раз в 6 часов. Установка вручную через Update-Combo.cmd.")
+  local idle="Текущая версия · "..version
   local label=group:Label(idle)
-  local pending,serial=nil,0
+  local pending,serial,nextCheck=nil,0,os.time()+5
   local function show(text) label:ForceLocalization(text) end
   local function parts(v)
    if not v:match("^%d+%.%d+[%d%.]*$") or v:find("..",1,true) or v:sub(-1)=="." or #v>24 then return end
@@ -7535,6 +7539,7 @@ do
    serial=serial+1
    local id=serial
    pending=os.time()
+   nextCheck=pending+21600
    show("Проверяю GitHub…")
    local function answer(r)
     if id~=serial or not pending then return end
@@ -7548,10 +7553,10 @@ do
     local here=parts(version)
     for i=1,4 do
      local a,b=remote[i] or 0,here[i] or 0
-     if a>b then return show("Доступна v"..v.." • Update-Combo.cmd") end
-     if a<b then return show("Локальная v"..version.." новее") end
+     if a>b then return show("Есть обновление · "..v) end
+     if a<b then return show("Твоя версия новее · "..version) end
     end
-    show("v"..version.." • актуальная версия")
+    show("У тебя последняя версия · "..version)
    end
    local ok,sent=pcall(function()
     return HTTP.Request("GET","https://api.github.com/repos/Hotab4ik/Hotab4-Combo/contents/Hotab4_Combo.lua?ref=main",
@@ -7559,12 +7564,18 @@ do
    end)
    if pending and (not ok or not sent) then pending=nil show("Запрос GitHub недоступен") end
   end
-  group:Button("Проверить обновления",check)
+  local button=group:Button("Проверить",check,false,1.0)
+  if button and button.Icon then pcall(function() button:Icon("\u{f021}") end) end
+  local lastTick=0
   return function()
-   if pending and os.time()-pending>=15 then pending=nil show("GitHub не ответил • повтори") end
+   local now=os.time()
+   if lastTick==now then return end
+   lastTick=now
+   if auto:Get() and not pending and now>=nextCheck then check() end
+   if pending and now-pending>=15 then pending=nil show("GitHub не ответил • повтори") end
   end
  end
- local ok,poll=pcall(setupUpdates,menu)
+ local ok,poll=pcall(setupUpdates)
  if ok then
   local prev=combo.OnUpdateEx
   combo.OnUpdateEx=function(...)
