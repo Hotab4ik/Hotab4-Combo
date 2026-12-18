@@ -1,6 +1,6 @@
--- Hotab4 Combo v0.12
+-- Hotab4 Combo v0.12.1
 
-local DC_VERSION = "0.12"
+local DC_VERSION = "0.12.1"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7339,7 +7339,7 @@ local queueOK,queueTimer = pcall(function()
     local group = PAGES.group("Комбо", "Match search")
     group:ForceLocalization("Поиск игры")
     local enabled = group:Switch("Автопоиск", false)
-    group:Label("Балаган безумия • v0.12")
+    group:Label("Балаган безумия • v0.12.1")
     local hour = group:Slider("До часа", 0, 23, 23, "%02d")
     local minute = group:Slider("До минуты", 0, 59, 0, "%02d")
     local info = group:Label("Поиск выключен")
@@ -7519,7 +7519,7 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12"
+  local version="0.12.1"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
@@ -7573,9 +7573,14 @@ do
    end
    return "Нет доступа к текущему файлу"
   end
+  local function inMenu()
+   local ok,state=pcall(function() return Engine.GetUIState() end)
+   if ok and state~=nil and state~=0 then return state==3 end -- DOTA_GAME_UI_STATE_DASHBOARD
+   return not Engine.IsInGame()
+  end
   local function install()
    if not data or reloadAt then return end
-   if Engine.IsInGame() then return show("Обнови в главном меню") end
+   if not inMenu() then return show("Обнови в главном меню") end
    if not io or not io.open then return show("Lua запрещает доступ к файлам") end
    if type(load)~="function" then return show("Проверка кода недоступна") end
    local valid,chunk=pcall(load,data,"@Hotab4_Combo.lua","t",{})
@@ -7631,7 +7636,7 @@ do
    if lastTick==now then return end
    lastTick=now
    if reloadAt then
-    if now>=reloadAt and not Engine.IsInGame() then
+    if now>=reloadAt and inMenu() then
      reloadAt=math.huge
      show("Установлено • перезагрузи Lua")
      pcall(function() Engine.ReloadScriptSystem() end)
