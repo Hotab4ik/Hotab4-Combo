@@ -1,6 +1,6 @@
--- Hotab4 Combo v0.12.1
+-- Hotab4 Combo v0.12.2
 
-local DC_VERSION = "0.12.1"
+local DC_VERSION = "0.12.2"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7339,7 +7339,7 @@ local queueOK,queueTimer = pcall(function()
     local group = PAGES.group("Комбо", "Match search")
     group:ForceLocalization("Поиск игры")
     local enabled = group:Switch("Автопоиск", false)
-    group:Label("Балаган безумия • v0.12.1")
+    group:Label("Балаган безумия • v0.12.2")
     local hour = group:Slider("До часа", 0, 23, 23, "%02d")
     local minute = group:Slider("До минуты", 0, 59, 0, "%02d")
     local info = group:Label("Поиск выключен")
@@ -7519,11 +7519,11 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.1"
+  local version="0.12.2"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
-  auto:ToolTip("Проверка GitHub при запуске и раз в 6 часов. Кнопка «Обновить» устанавливает версию и перезапускает все Lua в главном меню.")
+  auto:ToolTip("Проверка GitHub при запуске и раз в 6 часов. «Обновить» сохраняет файл. Автоперезапуск всех Lua только при подтверждённом выходе из матча.")
   local idle="Текущая версия · "..version
   local label=group:Label(idle)
   local pending,serial,nextCheck=nil,0,os.time()+5
@@ -7573,14 +7573,13 @@ do
    end
    return "Нет доступа к текущему файлу"
   end
-  local function inMenu()
+  local function reloadSafe()
    local ok,state=pcall(function() return Engine.GetUIState() end)
-   if ok and state~=nil and state~=0 then return state==3 end -- DOTA_GAME_UI_STATE_DASHBOARD
-   return not Engine.IsInGame()
+   local known,playing=pcall(function() return Engine.IsInGame() end)
+   return known and playing==false and (not ok or state==nil or state==3),ok and tostring(state) or "?"
   end
   local function install()
    if not data or reloadAt then return end
-   if not inMenu() then return show("Обнови в главном меню") end
    if not io or not io.open then return show("Lua запрещает доступ к файлам") end
    if type(load)~="function" then return show("Проверка кода недоступна") end
    local valid,chunk=pcall(load,data,"@Hotab4_Combo.lua","t",{})
@@ -7592,7 +7591,7 @@ do
    if result~=true then return show(result) end
    reloadAt=os.time()+1
    offer(nil)
-   show("Установлено • перезапуск Lua")
+   show("Установлено • проверяю меню")
   end
   local function check()
    if reloadAt then return end
@@ -7615,7 +7614,7 @@ do
     local here=parts(version)
     for i=1,4 do
      local a,b=remote[i] or 0,here[i] or 0
-     if a>b then offer(r.response) return show("Есть обновление · "..v) end
+     if a>b then offer(r.response) return show("Доступно · "..v) end
      if a<b then return show("Твоя версия новее · "..version) end
     end
     show("У тебя последняя версия · "..version)
@@ -7636,7 +7635,13 @@ do
    if lastTick==now then return end
    lastTick=now
    if reloadAt then
-    if now>=reloadAt and inMenu() then
+    if now>=reloadAt and reloadAt~=math.huge then
+     local safe,state=reloadSafe()
+     if not safe then
+      show("Установлено • перезагрузи Lua · UI "..state)
+      reloadAt=now+5
+      return
+     end
      reloadAt=math.huge
      show("Установлено • перезагрузи Lua")
      pcall(function() Engine.ReloadScriptSystem() end)
