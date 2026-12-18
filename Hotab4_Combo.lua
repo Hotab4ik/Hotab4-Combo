@@ -1,6 +1,6 @@
--- Hotab4 Combo v0.11
+-- Hotab4 Combo v0.12
 
-local DC_VERSION = "0.11"
+local DC_VERSION = "0.12"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7339,7 +7339,7 @@ local queueOK,queueTimer = pcall(function()
     local group = PAGES.group("Комбо", "Match search")
     group:ForceLocalization("Поиск игры")
     local enabled = group:Switch("Автопоиск", false)
-    group:Label("Балаган безумия • v0.11")
+    group:Label("Балаган безумия • v0.12")
     local hour = group:Slider("До часа", 0, 23, 23, "%02d")
     local minute = group:Slider("До минуты", 0, 59, 0, "%02d")
     local info = group:Label("Поиск выключен")
@@ -7519,11 +7519,11 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.11"
+  local version="0.12"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
-  auto:ToolTip("Проверка GitHub при запуске и раз в 6 часов. Установка вручную через Update-Combo.cmd.")
+  auto:ToolTip("Проверка GitHub при запуске и раз в 6 часов. Кнопка «Обновить» устанавливает версию и перезапускает все Lua в главном меню.")
   local idle="Текущая версия · "..version
   local label=group:Label(idle)
   local pending,serial,nextCheck=nil,0,os.time()+5
@@ -7534,7 +7534,64 @@ do
    for n in v:gmatch("%d+") do a[#a+1]=tonumber(n) end
    if #a<=4 then return a end
   end
+  local data,update,reloadAt
+  local function offer(source)
+   data=source
+   if update then pcall(function() update:Visible(data~=nil) end) end
+  end
+  local function read(path)
+   local h=io.open(path,"rb")
+   if not h then return end
+   local bytes=h:read("*a")
+   h:close()
+   return bytes
+  end
+  local function write(path,bytes)
+   local h=assert(io.open(path,"wb"))
+   local ok,result=pcall(function() return h:write(bytes) end)
+   local closed=h:close()
+   return ok and result and closed and read(path)==bytes
+  end
+  local function save()
+   local file="Hotab4_Combo.lua"
+   local paths={}
+   local ok,dir=pcall(function() return Engine.GetCheatDirectory() end)
+   if ok and type(dir)=="string" then paths[1]=dir.."/scripts/"..file end
+   paths[#paths+1]="scripts/"..file
+   paths[#paths+1]=file
+   for _,path in ipairs(paths) do
+    local accessible,old=pcall(read,path)
+    if accessible and old and old:match("^%-%- Hotab4 Combo v?([%d%.]+)%s")==version then
+     if not write(path..".bak",old) then return "Ошибка копии .bak" end
+     if read(path)~=old then return "Файл изменён • перезагрузи Lua" end
+     local success,verified=pcall(write,path,data)
+     if success and verified then return true end
+     local restored,same=pcall(write,path,old)
+     if restored and same then return "Ошибка записи • файл восстановлен" end
+     return "Восстанови файл из .bak"
+    end
+   end
+   return "Нет доступа к текущему файлу"
+  end
+  local function install()
+   if not data or reloadAt then return end
+   if Engine.IsInGame() then return show("Обнови в главном меню") end
+   if not io or not io.open then return show("Lua запрещает доступ к файлам") end
+   if type(load)~="function" then return show("Проверка кода недоступна") end
+   local valid,chunk=pcall(load,data,"@Hotab4_Combo.lua","t",{})
+   if not valid or not chunk or data:gsub("%s+$",""):sub(-#'return combo')~='return combo' then
+    return show("Ошибка проверки файла")
+   end
+   local ok,result=pcall(save)
+   if not ok then return show("Нет доступа к записи или копии") end
+   if result~=true then return show(result) end
+   reloadAt=os.time()+1
+   offer(nil)
+   show("Установлено • перезапуск Lua")
+  end
   local function check()
+   if reloadAt then return end
+   offer(nil)
    if pending and os.time()-pending<15 then return end
    serial=serial+1
    local id=serial
@@ -7553,7 +7610,7 @@ do
     local here=parts(version)
     for i=1,4 do
      local a,b=remote[i] or 0,here[i] or 0
-     if a>b then return show("Есть обновление · "..v) end
+     if a>b then offer(r.response) return show("Есть обновление · "..v) end
      if a<b then return show("Твоя версия новее · "..version) end
     end
     show("У тебя последняя версия · "..version)
@@ -7566,11 +7623,21 @@ do
   end
   local button=group:Button("Проверить",check,false,1.0)
   if button and button.Icon then pcall(function() button:Icon("\u{f021}") end) end
+  update=group:Button("Обновить",install,false,1.0)
+  offer(nil)
   local lastTick=0
   return function()
    local now=os.time()
    if lastTick==now then return end
    lastTick=now
+   if reloadAt then
+    if now>=reloadAt and not Engine.IsInGame() then
+     reloadAt=math.huge
+     show("Установлено • перезагрузи Lua")
+     pcall(function() Engine.ReloadScriptSystem() end)
+    end
+    return
+   end
    if auto:Get() and not pending and now>=nextCheck then check() end
    if pending and now-pending>=15 then pending=nil show("GitHub не ответил • повтори") end
   end
