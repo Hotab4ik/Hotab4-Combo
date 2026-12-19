@@ -1,7 +1,7 @@
--- Hotab4 Combo v0.12.12
--- Adler32: 1117651416
+-- Hotab4 Combo v0.12.19
+-- Adler32: 1817394178
 
-local DC_VERSION = "0.12.12"
+local DC_VERSION = "0.12.19"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7027,6 +7027,193 @@ local CONFIG = "dc_standalone_combo"
 local menu = PAGES.group("Комбо", "Combo")
 menu:ForceLocalization(S.group)
 
+
+do
+    local names={
+        ["arc_warden"]="Arc Warden",
+        ["axe"]="Axe",
+        ["bex"]="Bex & Bogg",
+        ["crystal_maiden"]="Crystal Maiden",
+        ["dark_seer"]="Dark Seer",
+        ["dawnbreaker"]="Dawnbreaker",
+        ["dazzle"]="Dazzle",
+        ["gyrocopter"]="Gyrocopter",
+        ["hoodwink"]="Hoodwink",
+        ["invoker"]="Invoker",
+        ["keeper_of_the_light"]="Keeper of the Light",
+        ["kez"]="Kez",
+        ["kunkka"]="Kunkka",
+        ["largo"]="Largo",
+        ["legion_commander"]="Legion Commander",
+        ["lina"]="Lina",
+        ["marci"]="Marci",
+        ["mars"]="Mars",
+        ["mirana"]="Mirana",
+        ["muerta"]="Muerta",
+        ["oracle"]="Oracle",
+        ["snapfire"]="Snapfire",
+        ["sniper"]="Sniper",
+        ["spirit_breaker"]="Spirit Breaker",
+        ["techies"]="Techies",
+        ["shredder"]="Timbersaw",
+        ["troll_warlord"]="Troll Warlord",
+        ["ursa"]="Ursa",
+        ["venomancer"]="Venomancer",
+        ["void_spirit"]="Void Spirit",
+        ["windrunner"]="Windranger"
+    }
+    local bars
+    local textures,portraits={},{}
+    local function meterIcon(label,kind,step)
+        local key="hotab4_meter_"..kind.."_"..step
+        local image=textures[key]
+        if not image then
+            local color=kind=="hp" and "#4cd88b" or "#4aa3ff"
+            local fill=step>0 and ('<rect x="2" y="7" width="'..step..'" height="10" rx="2" fill="'..color..'"/>') or ""
+            local svg='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="0.5" y="5.5" width="23" height="13" rx="4" fill="#192027" stroke="'..color..'"/>'..fill..'</svg>'
+            image=Render.LoadSvgString(svg,Vec2(48,48),key)
+            if not image or image==0 then return end
+            textures[key]=image
+        end
+        label:ImageHandle(image)
+    end
+    local function row(title,icon)
+        local label=menu:Label(title.."  ·  —")
+        local kind=title=="Здоровье" and "hp" or title=="Мана" and "mp"
+        if not kind or not pcall(meterIcon,label,kind,0) then pcall(function() label:Icon(icon) end) end
+        if title=="Герой" then
+            pcall(function()
+                bars=label:Gear("Hero bars"):Switch("Полоски рядом с меню",true)
+            end)
+        end
+        local last,level
+        return function(value,ratio)
+            if kind then
+                local step=math.floor((ratio or 0)*20+0.5)
+                if ratio and ratio>0 and ratio<1 then step=math.max(1,math.min(19,step)) end
+                if step~=level then pcall(meterIcon,label,kind,step) level=step end
+                value=value:gsub(" / ","/")
+            end
+            if value~=last then
+                label:ForceLocalization((kind and title.."  " or title.."  ·  ")..value)
+                last=value
+            end
+        end
+    end
+    local heroRow=row("Герой","\u{f007}")
+    local hpRow=row("Здоровье","\u{f004}")
+    local manaRow=row("Мана","\u{f043}")
+    local function amount(v,m)
+        local cap=math.floor(m or 0)
+        if not v or cap<=0 then return "—",0,0 end
+        local n=math.min(cap,math.max(0,math.floor(v)))
+        return string.format("%d / %d (%d%%)",n,cap,math.floor(n*100/cap)),n,cap
+    end
+    local function readHero()
+        local h=Heroes.GetLocal()
+        if not h or not Entities.Contains(h) then return end
+        local id=NPC.GetUnitName(h):gsub("^npc_dota_hero_",""):gsub("_dc$","")
+        local name=names[id] or id:gsub("_"," "):gsub("%f[%a]%a",string.upper)
+        local hp,maximum=Entity.GetHealth(h),Entity.GetMaxHealth(h)
+        local mp,capacity=NPC.GetMana(h),NPC.GetMaxMana(h)
+        local healthText,hpValue,hpMax=amount(hp,maximum)
+        local manaText,mpValue,mpMax=amount(mp,capacity)
+        return name,healthText,manaText,hpValue,hpMax,mpValue,mpMax,id
+    end
+    local nextRead,stamp=0,0
+    local title,font,bold,heroId
+    local life={label="Здоровье",rgb={76,216,139}}
+    local mana={label="Мана",rgb={74,163,255}}
+    local function setValue(bar,text,n,cap,reset)
+        bar.text=text
+        bar.target=n and cap and cap>0 and math.min(1,math.max(0,n/cap)) or 0
+        if reset or bar.target==0 then bar.value=bar.target end
+    end
+    local function refresh()
+        local now=os.clock()
+        if now<nextRead then return end
+        nextRead=now+0.15
+        local ok,name,hp,mp,h,maxH,m,maxM,id=pcall(readHero)
+        heroId=id
+        if not ok then name=nil end
+        if name then
+            setValue(life,hp,h,maxH,title~=name)
+            setValue(mana,mp,m,maxM,title~=name)
+        end
+        title=name
+        heroRow(name or "—")
+        hpRow(name and hp or "—",name and life.target)
+        manaRow(name and mp or "—",name and mana.target)
+    end
+    local function drawBars()
+        if not title or (bars and not bars:Get()) or not Menu.Opened() then stamp=0 return end
+        local pos,size,screen=Menu.Pos(),Menu.Size(),Render.ScreenSize()
+        if size.x<=0 or size.y<=0 then return end
+        local scale=math.min(1.45,math.max(0.85,Menu.Scale()/100))
+        local w,h,gap=250*scale,126*scale,10*scale
+        local x,y=pos.x+size.x+gap,pos.y
+        if x+w>screen.x-6 then
+            x=pos.x-w-gap
+            if x<6 then
+                x=pos.x+size.x-w
+                y=pos.y+size.y+gap
+                if y+h>screen.y-6 then y=pos.y-h-gap end
+                if y<6 then return end
+            end
+        end
+        x=math.floor(math.max(6,math.min(x,screen.x-w-6)))
+        y=math.floor(math.max(6,math.min(y,screen.y-h-6)))
+        local function at(a,b)return Vec2(x+a*scale,y+b*scale) end
+        local function rect(a,b,c,d,col,r) Render.FilledRect(at(a,b),at(c,d),col,r*scale) end
+        local function smooth(weight)
+            local ok,f=pcall(function()
+                return Render.LoadFont("Segoe UI",Enum.FontCreate.FONTFLAG_ANTIALIAS,weight)
+            end)
+            if ok and f and f~=0 then return f end
+            return Render.LoadFont("Arial",0,weight)
+        end
+        font=font or smooth(500)
+        bold=bold or smooth(700)
+        local now=os.clock()
+        local blend=stamp==0 and 1 or 1-math.exp(-14*math.max(0,now-stamp))
+        stamp=now
+        rect(0,2,250,128,Color(0,0,0,88),11)
+        rect(0,0,250,126,Color(53,56,62,250),10)
+        rect(1,1,249,125,Color(16,18,22,253),9)
+        local portrait=portraits[heroId]
+        if portrait==nil then
+            local ok,img=pcall(Render.LoadImage,"panorama/images/heroes/npc_dota_hero_"..heroId.."_png.vtex_c")
+            portrait=ok and img~=0 and img or false
+            portraits[heroId]=portrait
+        end
+        local drawn=portrait and pcall(Render.Image,portrait,at(14,7),Vec2(46*scale,26*scale),Color(255,255,255,255),5)
+        if not drawn then rect(14,12,17,28,Color(249,65,66,255),1.5) end
+        Render.Text(bold,16*scale,title,at(drawn and 69 or 25,10),Color(245,245,248,255))
+        local function meter(bar,top)
+            local rgb=bar.rgb
+            local color=Color(rgb[1],rgb[2],rgb[3],255)
+            bar.value=bar.value+(bar.target-bar.value)*blend
+            if math.abs(bar.target-bar.value)<0.001 then bar.value=bar.target end
+            Render.Text(bold,13*scale,bar.label,at(14,top),color)
+            local width=Render.TextSize(font,13*scale,bar.text).x
+            Render.Text(font,13*scale,bar.text,at(236-width/scale,top),Color(222,225,230,255))
+            rect(14,top+21,236,top+29,Color(43,47,54,255),4)
+            if bar.value>0 then
+                local len=math.max(2,222*bar.value)
+                rect(14,top+21,14+len,top+29,color,math.min(4,len/2))
+            end
+        end
+        meter(life,40)
+        meter(mana,82)
+    end
+    local previous=combo.OnFrame
+    combo.OnFrame=function(...)
+        pcall(refresh)
+        pcall(drawBars)
+        if previous then return previous(...) end
+    end
+end
+
 local ui = {}
 ui.enable = menu:Find("Enable") or menu:Switch("Enable", true, "\u{f0e7}")
 ui.enable:ForceLocalization(S.enable)
@@ -7592,7 +7779,6 @@ local queueOK,queueTimer = pcall(function()
     searchIcon(leftLabel,"\u{f252}")
     searchIcon(info,"\u{f05a}")
     enabled:ToolTip("Запускает Auto Queue Umbrella. Там выбери Midway of Madness и регион. Сложности применяются при запуске. Оставь встроенный переключатель выключенным. Время местное, прошедшее время — завтра. В срок Combo отключает Auto Queue и запрашивает отмену очереди.")
-    enabled:Set(false)
     local deadline, target, phase, nextTry, attempts, last, note
     local function status(s)
         if s~=note then info:ForceLocalization(s) note=s end
@@ -7675,7 +7861,29 @@ local queueOK,queueTimer = pcall(function()
         return v=="Midway of Madness" or v=="Балаган безумия"
     end
     local owner,stopAt,stopNote,started
+    local function remember(value)
+        if Config then pcall(Config.WriteInt,"dc_standalone_combo","queue_until",value) end
+    end
+    local function playing()
+        return Engine.GetLevelNameShort and Engine.GetLevelNameShort()=="camp"
+            and (not Engine.IsInGame or Engine.IsInGame())
+    end
+    local function restore()
+        if not Config then return end
+        local ok,v=pcall(Config.ReadInt,"dc_standalone_combo","queue_until",0)
+        if not ok or not tonumber(v) or tonumber(v)<=0 then return end
+        v=tonumber(v)
+        local now=os.time()
+        if v-now>90000 then remember(0) return end
+        if not enabled:Get() and not playing() then remember(0) return end
+        deadline=v target=hour:Get()*60+minute:Get()
+        phase="game" started=now
+        owner=native("Enable")
+        enabled:Set(true)
+    end
+    local restorePending=true
     local function finish(msg)
+        remember(0)
         owner=nil stopAt=nil deadline=nil phase=nil previousTime=nil advancedAt=nil
         enabled:Set(false)
         status(msg)
@@ -7715,11 +7923,19 @@ local queueOK,queueTimer = pcall(function()
         status("Проверяю отмену поиска")
     end
     local function tick()
+        if restorePending then restorePending=false restore() end
         if not deadline and not enabled:Get() then return end
         local now=os.time()
         if now==last then return end
         last=now
-        if stopAt then return stopping(now) end
+        local game=playing()
+        if stopAt then
+            if game then
+                if owner and owner:Get() then owner:Set(false) end
+                return finish("Поиск выключен")
+            end
+            return stopping(now)
+        end
         local h,m=hour:Get(),minute:Get()
         local key=h*60+m
         if not deadline or target~=key then
@@ -7729,13 +7945,37 @@ local queueOK,queueTimer = pcall(function()
             if key<d.hour*60+d.min then d.day=d.day+1 end
             d.hour=h d.min=m d.sec=0 d.isdst=nil
             deadline=os.time(d)
+            remember(deadline)
         end
         if not enabled:Get() or now>=deadline then
+            if game or (phase=="game" and not queueButton(now)) or (phase=="ready" and not Engine.CanAcceptMatch() and not queueButton(now)) then
+                if owner and owner:Get() then owner:Set(false) end
+                return finish("Поиск выключен")
+            end
             stop(now,"Поиск выключен")
-            if stopAt then return stopping(now) end
+            local game=playing()
+        if stopAt then
+            if game then
+                if owner and owner:Get() then owner:Set(false) end
+                return finish("Поиск выключен")
+            end
+            return stopping(now)
+        end
             return
         end
         local suffix=os.date(" до %H:%M",deadline)
+        if game then
+            phase="game" started=now
+            return status("Идёт матч"..suffix)
+        end
+        if phase=="game" then
+            if now-started<5 then return status("Жду меню"..suffix) end
+            if owner and not owner:Get() then owner=nil end
+            phase="starting" started=now
+        end
+        if phase=="ready" and not Engine.CanAcceptMatch() and now-started<60 and not queueButton(now) then
+            return status("Жду начала матча"..suffix)
+        end
         if not owner then
             local sw=native("Enable")
             if not sw then return finish("Не найден Auto Queue") end
@@ -7799,7 +8039,14 @@ local queueOK,queueTimer = pcall(function()
         end
     end
 end)
-if queueOK then combo.OnUpdateEx=queueTimer elseif Log then Log.Write(tostring(queueTimer)) end
+if queueOK then
+    combo.OnUpdateEx=queueTimer
+    local previousFrame=combo.OnFrame
+    combo.OnFrame=function(...)
+        queueTimer()
+        if previousFrame then return previousFrame(...) end
+    end
+elseif Log then Log.Write(tostring(queueTimer)) end
 
 local updateCombo = combo.OnUpdate
 function combo.OnUpdate()
@@ -7807,7 +8054,7 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.12"
+  local version="0.12.19"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
