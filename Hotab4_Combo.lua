@@ -1,7 +1,7 @@
--- Hotab4 Combo v0.12.19
--- Adler32: 1817394178
+-- Hotab4 Combo v0.12.21
+-- Adler32: 1897356131
 
-local DC_VERSION = "0.12.19"
+local DC_VERSION = "0.12.21"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7663,6 +7663,14 @@ end
 local heroes=g:MultiSelect("Список героев",items,false)
 heroes:Icon("\u{f0c0}")
 heroes:ToolTip("Отметь доступных героев и перетащи их в нужном порядке. Если список пуст, выбор ручной.")
+local selectAll=g:Button("Выбрать всех",function()
+    heroes:Set(heroes:List())
+end,false,1.0)
+local clearAll=g:Button("Снять выбор",function()
+    heroes:Set({})
+end,false,1.0)
+if selectAll and selectAll.Icon then selectAll:Icon("\u{f00c}") end
+if clearAll and clearAll.Icon then clearAll:Icon("\u{f00d}") end
 local function priority(allies)
     local counts={}
     for _,name in ipairs(allies) do
@@ -8054,7 +8062,7 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.19"
+  local version="0.12.21"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
@@ -8207,5 +8215,137 @@ do
    if prev then return prev(...) end
   end
  elseif Log then Log.Write(tostring(poll)) end
+end
+do
+local function setupCogs()
+    local g=PAGES.group("Комбо","Daily Cogs")
+    g:ForceLocalization("Шестерёнки")
+    local total=g:Label("Сегодня · 0")
+    local recent=g:Label("Последний матч · —")
+    pcall(function() total:Icon("\u{f013}") end)
+    local day,sum,last,previous,pending,untilAt="",0,0,"0","0",0
+    local path,issue,changed
+    local function paint()
+        total:ForceLocalization("Сегодня · "..sum)
+        recent:ForceLocalization(issue or ("Последний матч · "..(last>0 and "+"..last or "—")))
+    end
+    local function save()
+        local ok=pcall(function()
+            local f=assert(io.open(path,"wb"))
+            local wrote=f:write(table.concat({day,sum,last,previous,pending,untilAt}," "))
+            assert(f:close() and wrote)
+        end)
+        issue=not ok and "Не удалось сохранить" or nil
+        paint()
+    end
+    local function rollover(now)
+        local d=os.date("%Y%m%d",now)
+        if day~=d then day=d sum=0 last=0 save() end
+    end
+    local function init(now)
+        local account=GC and GC.GetSteamID and tostring(GC.GetSteamID()) or "local"
+        if not account:match("^%d+$") then account="local" end
+        path=Engine.GetCheatDirectory().."/Hotab4_cogs_"..account..".txt"
+        local f=io.open(path,"rb")
+        if f then
+            local data=f:read(180) or ""
+            f:close()
+            local d,s,l,id,p,u=data:match("^(%d+) (%d+) (%d+) (%d+) (%d+) (%d+)$")
+            if d then day=d sum=tonumber(s) last=tonumber(l) previous=id pending=p untilAt=tonumber(u) end
+        end
+        rollover(now)
+        paint()
+    end
+    local function reset()
+        day=os.date("%Y%m%d",os.time()) sum=0 last=0
+        save()
+    end
+    local button=g:Button("Сбросить",reset,false,1.0)
+    pcall(function()
+        button:Icon("\u{f0e2}")
+        button:ToolTip("Обнулить статистику за сегодня. Игровые шестерёнки сохранятся.")
+    end)
+    local function results()
+        local dash=Panorama.GetPanelByName("DotaDashboard",false)
+        if not dash or not dash:IsValid() or not dash:IsVisible() then return end
+        for _,id in ipairs({"HeroCards","LeaveMatchButton","AscensionBadge"}) do
+            local node=dash:FindChildTraverse(id)
+            for i=1,14 do
+                if not node or not node:IsValid() or not node:IsVisible() then break end
+                if node:GetPanelType()=="DOTAPostGameDarkCarnival" then return node end
+                node=node:GetParent()
+            end
+        end
+    end
+    local function find(node,class,depth)
+        if not node or not node:IsValid() then return end
+        if node:HasClass(class) or node:GetID()==class then return node end
+        if depth<=0 then return end
+        for i=0,node:GetChildCount()-1 do
+            local hit=find(node:GetChild(i),class,depth-1)
+            if hit then return hit end
+        end
+    end
+    local function digits(node,depth)
+        if not node then return end
+        local ok,text=pcall(node.GetText,node)
+        if ok and type(text)=="string" then
+            local number=text:gsub("<[^>]*>",""):match("%d+")
+            if number then return number end
+        end
+        if depth>0 then
+            for i=0,node:GetChildCount()-1 do
+                local v=digits(node:GetChild(i),depth-1)
+                if v then return v end
+            end
+        end
+    end
+    local nextCheck=0
+    local function tick()
+        local now=os.time()
+        if now<nextCheck then return end
+        nextCheck=now+1
+        if not path then init(now) end
+        rollover(now)
+        if Engine.GetLevelNameShort()=="camp" then
+            local ok,id=pcall(GameRules.GetMatchID)
+            if ok and tonumber(id) and tonumber(id)>0 then
+                local mid=string.format("%.0f",tonumber(id))
+                if mid~=previous and (pending~=mid or untilAt<now+300) then
+                    pending=mid untilAt=now+600 save()
+                end
+                if GameRules.GetGameState and GameRules.GetGameState()==5 then return end
+            end
+        end
+        if pending=="0" or pending==previous or now>untilAt then return end
+        local root=results()
+        if not root then return end
+        local id=digits(find(root,"MatchIDValue",9),2)
+        if id~=pending then return end
+        local tickets=find(root,"Tickets",9)
+        if not tickets then return end
+        local amount=tonumber(digits(find(tickets,"GameSummaryValue",4) or tickets,3))
+        if not amount or amount<=0 then return end
+        previous=id pending="0" untilAt=0
+        last=amount sum=sum+amount
+        save()
+    end
+    return function()
+        local ok,err=pcall(tick)
+        if not ok and changed~=tostring(err) then
+            changed=tostring(err)
+            if Log then Log.Write("[Combo Cogs] "..changed) end
+            recent:ForceLocalization("Не удалось прочитать данные")
+        end
+    end
+end
+local ok,poll=pcall(setupCogs)
+if ok then
+    local prev=combo.OnFrame
+    combo.OnFrame=function(...)
+        if prev then prev(...) end
+        poll()
+    end
+elseif Log then Log.Write(tostring(poll)) end
 end
 return combo
