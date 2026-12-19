@@ -1,7 +1,7 @@
--- Hotab4 Combo v0.12.4
--- Adler32: 2227830267
+-- Hotab4 Combo v0.12.10
+-- Adler32: 3980117230
 
-local DC_VERSION = "0.12.4"
+local DC_VERSION = "0.12.10"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7340,10 +7340,18 @@ local queueOK,queueTimer = pcall(function()
     local group = PAGES.group("Комбо", "Match search")
     group:ForceLocalization("Поиск игры")
     local enabled = group:Switch("Автопоиск", false)
+    local levels={"Clown","Joker","Jester","Harlequin","Puppet King"}
+    local titles={"1 · Клоун","2 · Остряк","3 · Шут","4 · Арлекин","5 · Король кукол"}
+    local defaults={}
+    for i=1,5 do defaults[i]=titles[i] end
+    local choices=group:MultiCombo("Carnival difficulties",titles,defaults)
+    choices:ForceLocalization("Сложности")
+    local clockLabel=group:Label("Текущее время  ·  --:--:--")
     local hour = group:Slider("До часа", 0, 23, 23, "%02d")
     local minute = group:Slider("До минуты", 0, 59, 0, "%02d")
+    local leftLabel=group:Label("Осталось  ·  --:--:--")
     local info = group:Label("Поиск выключен")
-    enabled:ToolTip("Заранее выбери «Балаган безумия» и сложность. Поиск начнётся после открытия панели. Время местное. Прошедшее время означает завтра. Принимать игру нужно вручную.")
+    enabled:ToolTip("Запускает Auto Queue Umbrella. Там выбери Midway of Madness и регион. Сложности применяются при запуске. Оставь встроенный переключатель выключенным. Время местное, прошедшее время — завтра. В срок Combo отключает Auto Queue и запрашивает отмену очереди.")
     enabled:Set(false)
     local deadline, target, phase, nextTry, attempts, last, note
     local function status(s)
@@ -7381,137 +7389,177 @@ local queueOK,queueTimer = pcall(function()
         if advancedAt and now-advancedAt<=3 then return cancel end
         if not panel("PlayButton") and (value or (phase~="idle" and panel("SearchingContainer"))) then return cancel end
     end
-    local function press(p)
-        Engine.RunScript([[(function(){
-            var p=$.GetContextPanel();
-            if(p && p.IsValid() && p.enabled && p.visible && p.id==='CancelSearch')
-                $.DispatchEvent('Activated',p,'mouse');
-        })();]],p)
+    local function requestCancel()
+        for _,id in ipairs({"CancelSearch","DOTAPlay","PlayButton","Dashboard"}) do
+            local ok,p=pcall(Panorama.GetPanelByName,id,id=="DOTAPlay")
+            if ok and p and p:IsValid() then
+                local sent,result=pcall(Engine.RunScript,[[ (function(){
+                    $.DispatchEvent("DOTACancelFindMatch");
+                })(); ]],p)
+                if sent and result~=false then return true end
+            end
+        end
+        return false
     end
-    local openPlay=[=[(function(){
-        var play=$.GetContextPanel();
-        if(play && play.IsValid() && play.id==='PlayButton' && play.enabled && play.visible)
-            $.DispatchEvent('Activated',play,'mouse');
-    })();]=]
+    local function native(name)
+        return Menu.Find("Miscellaneous","Other","Auto Queue","Main","General",name)
+    end
+    local function applyLevels()
+        local dst=native("Difficulties")
+        if not dst then return false,"Нет Difficulties в Umbrella" end
+        local selected,previous,desired={},{},{}
+        for i,name in ipairs(levels) do
+            desired[name]=choices:Get(titles[i])==true
+            if desired[name] then selected[#selected+1]=name end
+        end
+        if #selected==0 then return false,"Выбери сложность" end
+        for _,name in ipairs(dst:List()) do
+            if dst:Get(name) then previous[#previous+1]=name end
+        end
+        local ok,done=pcall(function()
+            dst:Set(selected)
+            for _,name in ipairs(levels) do
+                if dst:Get(name)~=desired[name] then return false end
+            end
+            return true
+        end)
+        if ok and done then return true end
+        pcall(function() dst:Set(previous) end)
+        return false,"Проверь сложности Umbrella"
+    end
+    local function carnival()
+        local mode=native("Match Type")
+        if not mode then return false end
+        local v=mode:Get()
+        if type(v)=="number" then v=mode:List()[v+1] end
+        return v=="Midway of Madness" or v=="Балаган безумия"
+    end
+    local owner,stopAt,stopNote,started
     local function finish(msg)
-        previousTime=nil advancedAt=nil deadline=nil phase=nil enabled:Set(false) status(msg)
+        owner=nil stopAt=nil deadline=nil phase=nil previousTime=nil advancedAt=nil
+        enabled:Set(false)
+        status(msg)
+    end
+    local function stop(now,msg)
+        enabled:Set(false)
+        if not owner then return finish(msg) end
+        stopAt=now stopNote=msg attempts=0 nextTry=now
+    end
+    local seenActive,lastActive
+    local function stopping(now)
+        if owner:Get() then owner:Set(false) end
+        if Engine.CanAcceptMatch() then return finish("Игра уже найдена") end
+        local ok,root=pcall(playRoot)
+        local active=ok and root and root:HasClass("FindingMatch")
+        local pending=ok and root and root:HasClass("FindMsgInFlight")
+        local visible,button=pcall(queueButton,now)
+        if active or (visible and button) then seenActive=true lastActive=now end
+        if attempts>0 and not owner:Get() and ok and root and visible and not button
+            and not active and not pending and now-stopAt>=4 and now-(lastActive or stopAt)>=3 then
+            return finish(seenActive and "Поиск отменён" or "Проверь очередь вручную")
+        end
+        if now>=nextTry then
+            if attempts>=5 then
+                if owner:Get() then return finish("Отключи Auto Queue вручную") end
+                return finish("Проверь отмену вручную")
+            end
+            attempts=attempts+1 nextTry=now+2
+            if attempts==2 and visible and button then
+                pcall(Engine.RunScript,[[ (function(){
+                    var p=$.GetContextPanel();
+                    if(p && p.id==="CancelSearch" && p.visible && p.enabled)
+                        $.DispatchEvent("Activated",p,"mouse");
+                })(); ]],button)
+            elseif not requestCancel() then return status("Жду интерфейс Dota") end
+        end
+        status("Проверяю отмену поиска")
     end
     local function tick()
         if not deadline and not enabled:Get() then return end
         local now=os.time()
         if now==last then return end
         last=now
+        if stopAt then return stopping(now) end
         local h,m=hour:Get(),minute:Get()
         local key=h*60+m
         if not deadline or target~=key then
             local d=os.date("*t",now)
-            if not deadline then phase="idle" nextTry=now+1 attempts=0 end
+            if not deadline then phase="idle" seenActive=false lastActive=nil end
             target=key
             if key<d.hour*60+d.min then d.day=d.day+1 end
             d.hour=h d.min=m d.sec=0 d.isdst=nil
             deadline=os.time(d)
         end
-        local stop=not enabled:Get() or now>=deadline
-        local suffix=os.date(" до %d.%m %H:%M",deadline)
-        if Engine.IsInGame() or Engine.CanAcceptMatch() then
-            if stop then return finish("Автопоиск завершён") end
-            if Engine.IsInGame() then
-                phase="game" attempts=0 nextTry=now+8
-                return status("После матча"..suffix)
-            end
-            phase="ready"
-            return status("Прими игру вручную")
-        end
-        local cancel=queueButton(now)
-        if stop then
-            enabled:Set(false)
-            if cancel and (phase=="queued" or phase=="starting" or phase=="stopping") then
-                if phase~="stopping" then phase="stopping" attempts=0 nextTry=now end
-                if now>=nextTry then
-                    if attempts>=3 then return finish("Проверь отмену поиска вручную") end
-                    attempts=attempts+1 nextTry=now+2 press(cancel)
-                end
-                return status("Отменяю поиск")
-            end
-            if phase=="starting" and now<nextTry then return status("Проверяю очередь") end
-            return finish("Автопоиск завершён")
-        end
-        if phase=='manual' then
-            if cancel then return status('Жду конца ручного поиска') end
-            return finish('Ручной поиск завершён')
-        end
-        if cancel then
-            if phase=="idle" or phase=="game" then
-                phase="manual" return status("Жду конца ручного поиска")
-            end
-            phase="queued" nextTry=now+5
-            return status("В очереди"..suffix)
-        end
-        if phase=="ready" or phase=="queued" then
-            if now>=nextTry then return finish("Поиск прерван") end
+        if not enabled:Get() or now>=deadline then
+            stop(now,"Поиск выключен")
+            if stopAt then return stopping(now) end
             return
         end
-        if now<nextTry then
-            if phase=="opening" or phase=="starting" then return end
-            return status("Автопоиск"..suffix)
+        local suffix=os.date(" до %H:%M",deadline)
+        if not owner then
+            local sw=native("Enable")
+            if not sw then return finish("Не найден Auto Queue") end
+            if sw:Get() then return finish("Сначала отключи Auto Queue") end
+            if not carnival() then return finish("Выбери Midway в Umbrella") end
+            if Engine.CanAcceptMatch() or queueButton(now) then return finish("Есть другой поиск") end
+            local valid,reason=applyLevels()
+            if not valid then return finish(reason) end
+            owner=sw
+            phase="starting" started=now
+            sw:Set(true)
+            if not sw:Get() then return finish("Umbrella не включила поиск") end
         end
-        if phase=="starting" then return finish("Очередь не появилась") end
-        if panel("ReconnectButton") or panel("ReturnToGameButton") then
-            return finish("Проверь текущую игру")
+        if not owner:Get() and not queueButton(now) and not Engine.CanAcceptMatch() then
+            local root=playRoot()
+            if root and (root:HasClass("FindingMatch") or root:HasClass("FindMsgInFlight")) then
+                seenActive=true lastActive=now
+                return status("Очередь"..suffix)
+            end
+            return finish("Umbrella отключила поиск")
         end
-        local root=playRoot()
-        if not root then return finish("Нет панели DOTAPlay") end
-        if root:HasClass("FindingMatch") or root:HasClass("FindMsgInFlight") then
-            return status("Жду ответа Dota")
+        if not carnival() then return stop(now,"Режим изменён") end
+        if Engine.CanAcceptMatch() then
+            phase="ready" started=now
+            return status("Прими игру вручную")
         end
-        local opened=root:HasClass("SlideOutVisible")
-        if phase=="idle" or phase=="game" then
-            local play=panel("PlayButton")
-            if not play then return status("Жду кнопку «Играть»") end
-            phase="opening" nextTry=now+1 attempts=0
-            if not opened and Engine.RunScript(openPlay,play)==false then return finish("Не удалось открыть меню") end
-            return status("1/2 • Жду панель Dota")
+        if queueButton(now) then
+            phase="queued" started=now seenActive=true lastActive=now
+            return status("В очереди"..suffix)
         end
-        if phase~="opening" then return end
-        attempts=attempts+1
-        if not opened then
-            if attempts>=30 then return finish("Панель не открылась") end
-            return status("1/2 • Жду панель Dota")
+        if now-started>=30 then return status("Auto Queue вкл. • проверь очередь") end
+        status("Umbrella включена"..suffix)
+    end
+    local displaySecond
+    local function refreshClock(now)
+        clockLabel:ForceLocalization("Текущее время  ·  "..os.date("%H:%M:%S",now))
+        local left="--:--:--"
+        if deadline and enabled:Get() and not stopAt then
+            local seconds=math.max(0,deadline-now)
+            left=string.format("%02d:%02d:%02d",math.floor(seconds/3600),math.floor(seconds/60)%60,seconds%60)
+        elseif stopAt and deadline and now>=deadline then
+            left="00:00:00"
         end
-        if root:HasClass("SectionVisible_Ranked") or root:HasClass("SectionVisible_Normal") or root:HasClass("LobbyVisible") then
-            return finish("Выбери Балаган безумия")
-        end
-        if not root:HasClass("PlayButtonStartsSearching") then
-            if attempts>=20 then return finish("Dota не готова к поиску") end
-            return status("Жду готовности «Играть»")
-        end
-        local d
-        for _,id in ipairs({"1","2","3","4","5","Infinite"}) do
-            d=panel("CustomGameDifficulty"..id)
-            if d then break end
-        end
-        if not d then
-            if attempts>=5 then return finish("Не вижу «Балаган безумия»") end
-            return status("1/2 • Жду выбор режима")
-        end
-        local play=panel("PlayButton")
-        if not play then return finish("Нет кнопки «Играть»") end
-        phase="starting" nextTry=now+25
-        if Engine.RunScript(openPlay,play)==false then return finish("Сбой второго нажатия") end
-        status("2/2 • Жду начала поиска")
+        leftLabel:ForceLocalization("Осталось  ·  "..left)
     end
     return function()
         local ok,err=pcall(tick)
+        local now=os.time()
+        if displaySecond~=now then
+            displaySecond=now
+            pcall(refreshClock,now)
+        end
         if not ok then
-            finish("Ошибка автопоиска • проверь очередь")
+            local off=true
+            if owner then
+                local success,disabled=pcall(function() owner:Set(false) return not owner:Get() end)
+                off=success and disabled
+            end
+            finish(off and "Сбой • проверь очередь" or "Отключи Auto Queue вручную")
             if Log then Log.Write("[Hotab4 Combo] "..tostring(err)) end
         end
     end
 end)
 if queueOK then combo.OnUpdateEx=queueTimer elseif Log then Log.Write(tostring(queueTimer)) end
-
-
-
 
 local updateCombo = combo.OnUpdate
 function combo.OnUpdate()
@@ -7519,7 +7567,7 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.4"
+  local version="0.12.10"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
