@@ -1,7 +1,7 @@
--- Hotab4 Combo v0.12.10
--- Adler32: 3980117230
+-- Hotab4 Combo v0.12.12
+-- Adler32: 1117651416
 
-local DC_VERSION = "0.12.10"
+local DC_VERSION = "0.12.12"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7336,10 +7336,241 @@ end
 
 return sniper
 end)()
+do
+local function setupHeroSelect()
+local HEROES = {
+	gyrocopter = {id = 72, attacker = true},
+	crystal_maiden = {id = 5},
+	shredder = {id = 98},
+	legion_commander = {id = 104, attacker = true},
+	lina = {id = 25, attacker = true},
+	axe = {id = 2, unlock = 12012, attacker = true},
+	sniper = {id = 35, unlock = 12010, attacker = true},
+	mirana = {id = 9, unlock = 12003, attacker = true},
+	kunkka = {id = 23, attacker = true},
+	dark_seer = {id = 55},
+	hoodwink = {id = 123, attacker = true},
+	troll_warlord = {id = 95, unlock = 12004, attacker = true},
+	venomancer = {id = 40, unlock = 12007},
+	snapfire = {id = 128, unlock = 12005, attacker = true},
+	void_spirit = {id = 126, unlock = 12011},
+	muerta = {id = 138, unlock = 12002, attacker = true},
+	ursa = {id = 70, unlock = 12014, attacker = true},
+	mars = {id = 129, unlock = 12022, attacker = true},
+	windrunner = {id = 21, unlock = 12020, attacker = true},
+	keeper_of_the_light = {id = 90, unlock = 12019},
+	spirit_breaker = {id = 71, unlock = 12016, attacker = true},
+	techies = {id = 105, unlock = 12006},
+	marci = {id = 136, unlock = 12009, attacker = true},
+	kez = {id = 145, unlock = 12001, attacker = true},
+	dazzle = {id = 50, unlock = 12015},
+	oracle = {id = 111, unlock = 12018},
+	arc_warden = {id = 113, unlock = 12017, attacker = true},
+	invoker = {id = 74, unlock = 12008},
+	largo = {id = 155, unlock = 12013},
+	-- Dark Carnival Act II roster = 31 heroes (8 free starters + Timbersaw free; Bex & Bogg free since 7.42b).
+	-- Dawnbreaker (100 cogs, new in the 7.42b Act II Finale) has no GC id recorded yet:
+	-- try_pick only — the selection command fails on a locked one and the bot moves on.
+	bex = {id = 0},
+	dawnbreaker = {id = 135, attacker = true},
+}
+
+local ORDER = {
+	"axe", "largo", "shredder", "sniper", "gyrocopter", "crystal_maiden", "legion_commander", "lina", "troll_warlord",
+	"mirana", "kunkka", "ursa", "mars", "windrunner", "dark_seer", "hoodwink", "venomancer", "snapfire",
+	"void_spirit", "muerta", "keeper_of_the_light", "spirit_breaker", "techies", "marci", "kez",
+	"dazzle", "oracle", "arc_warden", "invoker",
+	"bex", "dawnbreaker",
+}
+--#endregion
+local roles = {
+	axe = "TANK_AURA", shredder = "TANK_AURA", mars = "TANK_AURA",
+	legion_commander = "TANK_AURA", bristleback = "TANK_AURA", dawnbreaker = "TANK_AURA",
+	kunkka = "TANK_AURA", sven = "TANK_AURA", spirit_breaker = "TANK_AURA",
+	largo = "SUPPORT_HEAL", dazzle = "SUPPORT_HEAL", oracle = "SUPPORT_HEAL",
+	witch_doctor = "SUPPORT_HEAL", crystal_maiden = "SUPPORT_HEAL",
+	dark_seer = "SUPPORT_HEAL", keeper_of_the_light = "SUPPORT_HEAL",
+	venomancer = "CARRY_AOE", gyrocopter = "CARRY_AOE", snapfire = "CARRY_AOE",
+	hoodwink = "CARRY_AOE", lina = "CARRY_AOE", bex = "CARRY_AOE",
+	invoker = "CARRY_AOE", techies = "CARRY_AOE",
+	marci = "CARRY_BOSS", sniper = "CARRY_BOSS", muerta = "CARRY_BOSS",
+	mirana = "CARRY_BOSS", troll_warlord = "CARRY_BOSS", ursa = "CARRY_BOSS",
+	windrunner = "CARRY_BOSS", kez = "CARRY_BOSS", void_spirit = "CARRY_BOSS",
+	arc_warden = "CARRY_BOSS",
+}
+local function selected_hero_id()
+	local player = Players.GetLocal()
+	if not player then return 0 end
+	local ok, td = pcall(Player.GetTeamData, player)
+	return (ok and td and td.selected_hero_id) or 0
+end
+
+local HERO_BY_ID = {}
+for hname, hinfo in pairs(HEROES) do
+	if hinfo.id and hinfo.id > 0 then HERO_BY_ID[hinfo.id] = hname end
+end
+
+local function my_slot_index()
+	local lp = Players and Players.GetLocal and Players.GetLocal() or nil
+	if not lp then return 1, 1 end
+	local ok_mp, my_pid = pcall(Player.GetPlayerID, lp)
+	if not (ok_mp and type(my_pid) == "number") then return 1, 1 end
+	local my_team = Entity.GetTeamNum and Entity.GetTeamNum(lp) or nil
+	local pids = {}
+	local ok_all, plist = pcall(Players.GetAll)
+	if ok_all and type(plist) == "table" then
+		for _, p in ipairs(plist) do
+			local ok_id, pid = pcall(Player.GetPlayerID, p)
+			if ok_id and type(pid) == "number" and pid >= 0 then
+				local pteam = Entity.GetTeamNum and Entity.GetTeamNum(p) or nil
+				if not my_team or not pteam or pteam == my_team then
+					pids[#pids + 1] = pid
+				end
+			end
+		end
+	end
+	table.sort(pids)
+	for i = 1, #pids do
+		if pids[i] == my_pid then return i, #pids end
+	end
+	return 1, math.max(1, #pids)
+end
+
+local function teammate_picked_info()
+	local taken, names = {}, {}
+	local lp = Players and Players.GetLocal and Players.GetLocal() or nil
+	local ok_all, plist = pcall(Players.GetAll)
+	if ok_all and type(plist) == "table" then
+		for _, p in ipairs(plist) do
+			if p ~= lp then
+				local ok_td, td = pcall(Player.GetTeamData, p)
+				local hid = ok_td and td and tonumber(td.selected_hero_id) or 0
+				if hid and hid > 0 then
+					taken[hid] = true
+					local nm = HERO_BY_ID[hid]
+					if nm then names[#names + 1] = nm end
+				end
+			end
+		end
+	end
+	return taken, names
+end
+
+
+local g=PAGES.group("Комбо","Combo Hero Select")
+g:ForceLocalization("Выбор героя")
+local auto=g:Switch("Авто-пик",false,"\u{f007}")
+local gear=auto:Gear("Pick Delay Settings")
+local delay=gear:Slider("Задержка перед пиком",0,20,0,"%ds")
+local stagger=gear:Slider("Сдвиг по слоту (пати)",0,3000,600,"%dms")
+local retry=gear:Slider("Пауза между попытками",1,10,4,"%ds")
+local mode=g:Combo("Режим пика",{"По списку","Ролевой (пати)","Ротация из списка"},0)
+mode:Icon("\u{f0cb}")
+mode:ToolTip("По списку — первый свободный из отмеченных. Ролевой — приоритет недостающей роли. Ротация — следующий после прошлого героя.")
+local ready=g:Switch("Авто-готовность",false,"\u{f00c}")
+ready:ToolTip("Нажимает «Готов» после выбора героя в Балагане. Не принимает найденный матч.")
+local items={}
+for _,name in ipairs(ORDER) do
+    items[#items+1]={name,"panorama/images/heroes/icons/npc_dota_hero_"..name.."_png.vtex_c",true}
+end
+local heroes=g:MultiSelect("Список героев",items,false)
+heroes:Icon("\u{f0c0}")
+heroes:ToolTip("Отметь доступных героев и перетащи их в нужном порядке. Если список пуст, выбор ручной.")
+local function priority(allies)
+    local counts={}
+    for _,name in ipairs(allies) do
+        local role=roles[name] or "CARRY_AOE"
+        counts[role]=(counts[role] or 0)+1
+    end
+    if not counts.TANK_AURA then return "TANK_AURA" end
+    if not counts.SUPPORT_HEAL then return "SUPPORT_HEAL" end
+    return (counts.CARRY_AOE or 0)<=(counts.CARRY_BOSS or 0) and "CARRY_AOE" or "CARRY_BOSS"
+end
+local lastHero,round
+local tickAt=0
+local function tick()
+    local t=os.clock()
+    if t<tickAt then return end
+    tickAt=t+0.15
+    if not (auto:Get() or ready:Get()) or Engine.GetLevelNameShort()~="camp" then round=nil return end
+    local state=GameRules.GetGameState()
+    local gs=Enum.GameState or {}
+    local selecting=state==(gs.DOTA_GAMERULES_STATE_HERO_SELECTION or 2)
+    if not selecting and state~=(gs.DOTA_GAMERULES_STATE_STRATEGY_TIME or 3) then round=nil return end
+    if not Players.GetLocal() then return end
+    if not round then round={start=t,tried={},nextTry=0} end
+    local id=tonumber(selected_hero_id()) or 0
+    if id>0 then
+        lastHero=HERO_BY_ID[id] or round.current or lastHero
+        if round.id~=id then round.id=id round.at=t+0.6 round.n=0 end
+        if ready:Get() and t>=round.at and round.n<8 then
+            round.n=round.n+1 round.at=t+3
+            if round.n==1 then
+                Engine.ExecuteCommand("skip_into_game")
+            else
+                for _,key in ipairs({"DarkCarnivalReadyButton","HeroPickReadyButton","StrategyReadyButton","ReadyUpButton","ReadyButton","SkipIntoGameButton"}) do
+                    local p=Panorama.GetPanelByName(key,false)
+                    if p and p:IsValid() and p:IsVisible() and p:GetLayoutWidth()>20 and p:GetLayoutHeight()>14 then
+                        Engine.RunScript([[(function(){
+                            var p=$.GetContextPanel();
+                            if(!p || !p.visible || !p.enabled || p.paneltype==="ToggleButton")return;
+                            var skip=["AlreadyReady","IsReady","Ready","Checked","Disabled","Hidden"];
+                            for(var i=0;i<skip.length;i++) if(p.BHasClass(skip[i]))return;
+                            $.DispatchEvent("Activated",p,"mouse");
+                        })();]],p)
+                        break
+                    end
+                end
+            end
+        end
+        return
+    end
+    if round.id or not selecting or not auto:Get() or t<round.nextTry then return end
+    local order={}
+    local list=heroes.ListEnabled and heroes:ListEnabled() or heroes:List()
+    for _,name in ipairs(list) do
+        if HEROES[name] and heroes:Get(name) then order[#order+1]=name end
+    end
+    if #order==0 then return end
+    local slot,size=my_slot_index()
+    local offset=(size>1 and #order>1) and (slot-1)*stagger:Get()/1000 or 0
+    if t-round.start<delay:Get()+offset then return end
+    local taken,allies=teammate_picked_info()
+    local choice=mode:Get()
+    local need=choice==1 and priority(allies)
+    local start=0
+    if choice==2 then
+        for i,name in ipairs(order) do if name==lastHero then start=i break end end
+    end
+    local candidate
+    for i=1,#order do
+        local name=order[(start+i-1)%#order+1]
+        if not round.tried[name] and not taken[HEROES[name].id] then
+            candidate=candidate or name
+            if not need or roles[name]==need then candidate=name break end
+        end
+    end
+    if not candidate then return end
+    round.current=candidate round.tried[candidate]=true round.nextTry=t+retry:Get()
+    Engine.ExecuteCommand("dota_select_hero npc_dota_hero_"..candidate)
+end
+return function()
+    local ok,err=pcall(tick)
+    if not ok and Log then tickAt=os.clock()+3 Log.Write("[Combo Hero Select] "..tostring(err)) end
+end,function() round=nil tickAt=0 end
+end
+local ok,frame,reset=pcall(setupHeroSelect)
+if ok then
+    local prev,ended=combo.OnFrame,combo.OnGameEnd
+    combo.OnFrame=function(...) frame() if prev then return prev(...) end end
+    combo.OnGameEnd=function(...) reset() if ended then return ended(...) end end
+elseif Log then Log.Write(tostring(frame)) end
+end
+
 local queueOK,queueTimer = pcall(function()
     local group = PAGES.group("Комбо", "Match search")
     group:ForceLocalization("Поиск игры")
-    local enabled = group:Switch("Автопоиск", false)
+    local enabled = group:Switch("Автопоиск", false, "\u{f002}")
     local levels={"Clown","Joker","Jester","Harlequin","Puppet King"}
     local titles={"1 · Клоун","2 · Остряк","3 · Шут","4 · Арлекин","5 · Король кукол"}
     local defaults={}
@@ -7351,6 +7582,15 @@ local queueOK,queueTimer = pcall(function()
     local minute = group:Slider("До минуты", 0, 59, 0, "%02d")
     local leftLabel=group:Label("Осталось  ·  --:--:--")
     local info = group:Label("Поиск выключен")
+    local function searchIcon(widget,glyph)
+        pcall(function() widget:Icon(glyph) end)
+    end
+    searchIcon(choices,"\u{f091}")
+    searchIcon(clockLabel,"\u{f017}")
+    searchIcon(hour,"\u{f133}")
+    searchIcon(minute,"\u{f2f2}")
+    searchIcon(leftLabel,"\u{f252}")
+    searchIcon(info,"\u{f05a}")
     enabled:ToolTip("Запускает Auto Queue Umbrella. Там выбери Midway of Madness и регион. Сложности применяются при запуске. Оставь встроенный переключатель выключенным. Время местное, прошедшее время — завтра. В срок Combo отключает Auto Queue и запрашивает отмену очереди.")
     enabled:Set(false)
     local deadline, target, phase, nextTry, attempts, last, note
@@ -7567,7 +7807,7 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.10"
+  local version="0.12.12"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
