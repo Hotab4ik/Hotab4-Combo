@@ -1,14 +1,15 @@
--- Hotab4 Combo v0.12.46
--- Adler32: 810070899
+-- Hotab4 Combo v0.12.47
+-- Adler32: 3360470103
+-- Carnival Core | Dark Carnival Assistant by Hotab4
 
-local DC_VERSION = "0.12.46"
+local DC_VERSION = "0.12.47"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
 	local mem = {}
 	local rs, ri, ws, wi = c.ReadString, c.ReadInt, c.WriteString, c.WriteInt
 	if not (rs and ri and ws and wi) and Log and Log.Write then
-		Log.Write("[Hotab4 Combo] Config API missing, settings kept in memory")
+		Log.Write("[Carnival Core] Config API missing, settings kept in memory")
 	end
 	return {
 		ReadString = rs or function(s, n, d)
@@ -7024,7 +7025,7 @@ local language_code = language_name and language_name:match("%a+")
 local S = TEXT[language_code] or TEXT.en
 
 local CONFIG = "dc_standalone_combo"
-local menu = PAGES.group("Комбо", "Combo")
+local menu = PAGES.group("Carnival Core", "Combo")
 menu:ForceLocalization(S.group)
 
 
@@ -7460,7 +7461,7 @@ local language_setting = Menu.Find("SettingsHidden", "", "", "", "Main", "Langua
 local language_name = language_setting and language_setting:List()[language_setting:Get() + 1]
 local S = TEXT[language_name and language_name:match("%a+")] or TEXT.en
 
-local menu = PAGES.group("Комбо", "Sniper")
+local menu = PAGES.group("Carnival Core", "Sniper")
 menu:ForceLocalization(S.group)
 local ui = {}
 ui.enable = menu:Find("Assassinate Captains") or menu:Switch("Assassinate Captains", true, "\u{f05b}")
@@ -7644,7 +7645,7 @@ local function teammate_picked_info()
 end
 
 
-local g=PAGES.group("Комбо","Combo Hero Select")
+local g=PAGES.group("Carnival Core","Combo Hero Select")
 g:ForceLocalization("Выбор героя")
 local auto=g:Switch("Авто-пик",false,"\u{f007}")
 local gear=auto:Gear("Pick Delay Settings")
@@ -7763,7 +7764,7 @@ elseif Log then Log.Write(tostring(frame)) end
 end
 
 local queueOK,queueTimer = pcall(function()
-    local group = PAGES.group("Комбо", "Match search")
+    local group = PAGES.group("Carnival Core", "Match search")
     group:ForceLocalization("Поиск игры")
     local enabled = group:Switch("Автопоиск", false, "\u{f002}")
     local levels={"Clown","Joker","Jester","Harlequin","Puppet King"}
@@ -8043,7 +8044,7 @@ local queueOK,queueTimer = pcall(function()
                 off=success and disabled
             end
             finish(off and "Сбой • проверь очередь" or "Отключи Auto Queue вручную")
-            if Log then Log.Write("[Hotab4 Combo] "..tostring(err)) end
+            if Log then Log.Write("[Carnival Core] "..tostring(err)) end
         end
     end
 end)
@@ -8062,8 +8063,8 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.46"
-  local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Комбо","Hotab4 Combo Updates")
+  local version="0.12.47"
+  local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Carnival Core","Carnival Core Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
   auto:ToolTip("Проверка GitHub при запуске и раз в 6 часов. «Обновить» сохраняет файл. Автоперезапуск всех Lua только при подтверждённом выходе из матча.")
@@ -8218,7 +8219,7 @@ do
 end
 do
 local function setupCogs()
-    local g=PAGES.group("Комбо","Daily Cogs")
+    local g=PAGES.group("Carnival Core","Daily Cogs")
     g:ForceLocalization("Шестерёнки")
     local total=g:Label("Сегодня · 0")
     local recent=g:Label("Последний матч · —")
@@ -8350,7 +8351,7 @@ elseif Log then Log.Write(tostring(poll)) end
 end
 do
 local function setupSwap()
-    local group=PAGES.group("Комбо","Single shop swap")
+    local group=PAGES.group("Carnival Core","Single shop swap")
     group:ForceLocalization("Замена предметов")
     local master=group:Switch("Включить",true)
     master:ToolTip("Управляет закреплением и заменой. При остановке до смены карточки проверь инвентарь.")

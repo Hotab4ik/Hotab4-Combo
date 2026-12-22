@@ -36,7 +36,7 @@ function Invoke-HotabUpdate {
  $Scripts=(Resolve-Path -LiteralPath $Scripts).Path
  Write-Host "Папка  $Scripts"
  if(!$Restore -and !$CheckOnly){
-  $choice=Read-Host 'Enter — обновить Combo, 1 — только проверить, 2 — откатить, 3 — сменить GitHub'
+  $choice=Read-Host 'Enter — обновить Carnival Core, 1 — только проверить, 2 — откатить, 3 — сменить GitHub'
   if($choice -eq '2'){$Restore=$true}
   elseif($choice -eq '1'){$CheckOnly=$true}
   elseif($choice -eq '3'){$Repository=Read-Host 'Новый адрес GitHub';if(!$Repository){return}}
