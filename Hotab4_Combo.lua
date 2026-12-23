@@ -1,8 +1,8 @@
--- Hotab4 Combo v0.12.47
--- Adler32: 3360470103
+-- Hotab4 Combo v0.12.68
+-- Adler32: 3457054636
 -- Carnival Core | Dark Carnival Assistant by Hotab4
 
-local DC_VERSION = "0.12.47"
+local DC_VERSION = "0.12.68"
 
 local Config = (function()
 	local c = type(Config) == "table" and Config or {}
@@ -7654,7 +7654,27 @@ local stagger=gear:Slider("Сдвиг по слоту (пати)",0,3000,600,"%d
 local retry=gear:Slider("Пауза между попытками",1,10,4,"%ds")
 local mode=g:Combo("Режим пика",{"По списку","Ролевой (пати)","Ротация из списка"},0)
 mode:Icon("\u{f0cb}")
-mode:ToolTip("По списку — первый свободный из отмеченных. Ролевой — приоритет недостающей роли. Ротация — следующий после прошлого героя.")
+mode:ToolTip([[По списку — выбирает первого свободного из отмеченных героев сверху вниз.
+Для испытания поставь нужного героя первым.
+
+Ролевой (пати) — ищет среди отмеченных героев того, кто нужен команде.
+Сначала проверяет, есть ли танк, затем — лекарь. Если оба есть,
+выбирает между массовым уроном и уроном по боссам.
+Если нужной роли нет в списке, берёт первого свободного.
+
+Ротация из списка — в новом матче начинает со следующего героя после прошлого.
+Пропускает занятых и после конца списка возвращается к началу.]])
+local pickHints={
+    [0]="Первый свободный из списка",
+    [1]="Приоритет недостающей роли",
+    [2]="Следующий по списку, по кругу"
+}
+local pickHint=g:Label("Pick mode description")
+local function updatePickHint()
+    pickHint:ForceLocalization(pickHints[mode:Get()] or pickHints[0])
+end
+updatePickHint()
+mode:SetCallback(updatePickHint,false)
 local ready=g:Switch("Авто-готовность",false,"\u{f00c}")
 ready:ToolTip("Нажимает «Готов» после выбора героя в Балагане. Не принимает найденный матч.")
 local items={}
@@ -8063,7 +8083,7 @@ function combo.OnUpdate()
 end
 do
  local function setupUpdates()
-  local version="0.12.47"
+  local version="0.12.68"
   local group=Menu.Create("Miscellaneous","Other","Dark Carnival","Carnival Core","Carnival Core Updates")
   group:ForceLocalization("Обновления")
   local auto=group:Switch("Автопроверка",true,"\u{f0e7}")
@@ -8350,503 +8370,7 @@ if ok then
 elseif Log then Log.Write(tostring(poll)) end
 end
 do
-local function setupSwap()
-    local group=PAGES.group("Carnival Core","Single shop swap")
-    group:ForceLocalization("Замена предметов")
-    local master=group:Switch("Включить",true)
-    master:ToolTip("Управляет закреплением и заменой. При остановке до смены карточки проверь инвентарь.")
-    -- Regular shop pools from battlepass.ru/dota2/temnyy-karnaval/balagan-bezumiya/geroi/
-    -- Limited offers excluded. Indices correspond to the catalog below.
-    local catalog={
-        {"Abyssal Blade","panorama/images/items/abyssal_blade_png.vtex_c",false},
-        {"Aeon Disk","panorama/images/items/aeon_disk_png.vtex_c",false},
-        {"Aether Lens","panorama/images/items/aether_lens_png.vtex_c",false},
-        {"Aghanim's Blessing","panorama/images/items/ultimate_scepter_2_png.vtex_c",false},
-        {"Aghanim's Scepter","panorama/images/items/ultimate_scepter_png.vtex_c",false},
-        {"Aghanim's Shard","panorama/images/items/aghanims_shard_png.vtex_c",false},
-        {"Apex","panorama/images/items/apex_png.vtex_c",false},
-        {"Arcane Blink","panorama/images/items/arcane_blink_png.vtex_c",false},
-        {"Arcane Boots","panorama/images/items/arcane_boots_png.vtex_c",false},
-        {"Arcanist's Armor","panorama/images/items/force_field_png.vtex_c",false},
-        {"Armlet of Mordiggian","panorama/images/items/armlet_png.vtex_c",false},
-        {"Assault Cuirass","panorama/images/items/assault_png.vtex_c",false},
-        {"Ballista","panorama/images/items/ballista_png.vtex_c",false},
-        {"Band of Elvenskin","panorama/images/items/boots_of_elves_png.vtex_c",false},
-        {"Battle Fury","panorama/images/items/bfury_png.vtex_c",false},
-        {"Belt of Strength","panorama/images/items/belt_of_strength_png.vtex_c",false},
-        {"Black King Bar","panorama/images/items/black_king_bar_png.vtex_c",false},
-        {"Blade Mail","panorama/images/items/blade_mail_png.vtex_c",false},
-        {"Blade of Alacrity","panorama/images/items/blade_of_alacrity_png.vtex_c",false},
-        {"Blades of Attack","panorama/images/items/blades_of_attack_png.vtex_c",false},
-        {"Blink Dagger","panorama/images/items/blink_png.vtex_c",false},
-        {"Blitz Knuckles","panorama/images/items/blitz_knuckles_png.vtex_c",false},
-        {"Bloodslinger","panorama/images/items/bloodslinger_png.vtex_c",false},
-        {"Bloodstone","panorama/images/items/bloodstone_png.vtex_c",false},
-        {"Bloodthorn","panorama/images/items/bloodthorn_png.vtex_c",false},
-        {"Book of the Dead","panorama/images/items/demonicon_png.vtex_c",false},
-        {"Boots of Bearing","panorama/images/items/boots_of_bearing_png.vtex_c",false},
-        {"Boots of Speed","panorama/images/items/boots_png.vtex_c",false},
-        {"Boots of Travel","panorama/images/items/travel_boots_png.vtex_c",false},
-        {"Boots of Travel 2","panorama/images/items/travel_boots_2_png.vtex_c",false},
-        {"Bracer","panorama/images/items/bracer_png.vtex_c",false},
-        {"Broadsword","panorama/images/items/broadsword_png.vtex_c",false},
-        {"Broom Handle","panorama/images/items/broom_handle_png.vtex_c",false},
-        {"Buckler","panorama/images/items/buckler_png.vtex_c",false},
-        {"Butterfly","panorama/images/items/butterfly_png.vtex_c",false},
-        {"Caduceus","panorama/images/items/caduceus_png.vtex_c",false},
-        {"Chainmail","panorama/images/items/chainmail_png.vtex_c",false},
-        {"Chasm Stone","panorama/images/items/chasm_stone_png.vtex_c",false},
-        {"Circlet","panorama/images/items/circlet_png.vtex_c",false},
-        {"Claymore","panorama/images/items/claymore_png.vtex_c",false},
-        {"Cloak","panorama/images/items/cloak_png.vtex_c",false},
-        {"Consecrated Wraps","panorama/images/items/consecrated_wraps_png.vtex_c",false},
-        {"Crella's Crozier","panorama/images/items/crellas_crozier_png.vtex_c",false},
-        {"Crimson Guard","panorama/images/items/crimson_guard_png.vtex_c",false},
-        {"Crown","panorama/images/items/crown_png.vtex_c",false},
-        {"Crystalys","panorama/images/items/lesser_crit_png.vtex_c",false},
-        {"Daedalus","panorama/images/items/greater_crit_png.vtex_c",false},
-        {"Dagon","panorama/images/items/dagon_png.vtex_c",false},
-        {"Dagon 2","panorama/images/items/dagon_2_png.vtex_c",false},
-        {"Dagon 3","panorama/images/items/dagon_3_png.vtex_c",false},
-        {"Dagon 4","panorama/images/items/dagon_4_png.vtex_c",false},
-        {"Dagon 5","panorama/images/items/dagon_5_png.vtex_c",false},
-        {"Dagon Recipe","panorama/images/items/recipe_png.vtex_c",false},
-        {"Demon Edge","panorama/images/items/demon_edge_png.vtex_c",false},
-        {"Desolator","panorama/images/items/desolator_png.vtex_c",false},
-        {"Devil's Will","panorama/images/items/dark_carnival_game_mode/devils_will_png.vtex_c",false},
-        {"Diadem","panorama/images/items/diadem_png.vtex_c",false},
-        {"Diffusal Blade","panorama/images/items/diffusal_blade_png.vtex_c",false},
-        {"Disperser","panorama/images/items/disperser_png.vtex_c",false},
-        {"Divine Rapier","panorama/images/items/rapier_png.vtex_c",false},
-        {"Dragon Lance","panorama/images/items/dragon_lance_png.vtex_c",false},
-        {"Drum of Endurance","panorama/images/items/ancient_janggo_png.vtex_c",false},
-        {"Eaglesong","panorama/images/items/eagle_png.vtex_c",false},
-        {"Echo Sabre","panorama/images/items/echo_sabre_png.vtex_c",false},
-        {"Elven Tunic","panorama/images/items/dark_carnival_game_mode/dc_elven_tunic_png.vtex_c",false},
-        {"Enchanted Quiver","panorama/images/items/dark_carnival_game_mode/dc_enchanted_quiver_png.vtex_c",false},
-        {"Energy Booster","panorama/images/items/energy_booster_png.vtex_c",false},
-        {"Essence Distiller","panorama/images/items/essence_distiller_png.vtex_c",false},
-        {"Eternal Shroud","panorama/images/items/eternal_shroud_png.vtex_c",false},
-        {"Ethereal Blade","panorama/images/items/ethereal_blade_png.vtex_c",false},
-        {"Eul's Scepter of Divinity","panorama/images/items/cyclone_png.vtex_c",false},
-        {"Eye of Skadi","panorama/images/items/skadi_png.vtex_c",false},
-        {"Fairy's Trinket","panorama/images/items/dark_carnival_game_mode/dc_fairy_trinket_png.vtex_c",false},
-        {"Falcon Blade","panorama/images/items/falcon_blade_png.vtex_c",false},
-        {"Fluffy Hat","panorama/images/items/fluffy_hat_png.vtex_c",false},
-        {"Force Boots","panorama/images/items/force_boots_png.vtex_c",false},
-        {"Force Staff","panorama/images/items/force_staff_png.vtex_c",false},
-        {"Gauntlets of Strength","panorama/images/items/gauntlets_png.vtex_c",false},
-        {"Ghost Scepter","panorama/images/items/ghost_png.vtex_c",false},
-        {"Giant's Ring","panorama/images/items/dark_carnival_game_mode/dc_giants_ring_png.vtex_c",false},
-        {"Gleipnir","panorama/images/items/gungir_png.vtex_c",false},
-        {"Glimmer Cape","panorama/images/items/glimmer_cape_png.vtex_c",false},
-        {"Gloves of Haste","panorama/images/items/gloves_png.vtex_c",false},
-        {"Guardian Greaves","panorama/images/items/guardian_greaves_png.vtex_c",false},
-        {"Hand of Midas","panorama/images/items/hand_of_midas_png.vtex_c",false},
-        {"Harpoon","panorama/images/items/harpoon_png.vtex_c",false},
-        {"Havoc Hammer","panorama/images/items/havoc_hammer_png.vtex_c",false},
-        {"Headdress","panorama/images/items/headdress_png.vtex_c",false},
-        {"Heart of Tarrasque","panorama/images/items/heart_png.vtex_c",false},
-        {"Heaven's Halberd","panorama/images/items/heavens_halberd_png.vtex_c",false},
-        {"Helm of Iron Will","panorama/images/items/helm_of_iron_will_png.vtex_c",false},
-        {"Helm of the Dominator","panorama/images/items/helm_of_the_dominator_png.vtex_c",false},
-        {"Helm of the Overlord","panorama/images/items/helm_of_the_overlord_png.vtex_c",false},
-        {"Holy Locket","panorama/images/items/holy_locket_png.vtex_c",false},
-        {"Hurricane Pike","panorama/images/items/hurricane_pike_png.vtex_c",false},
-        {"Hydra's Breath","panorama/images/items/hydras_breath_png.vtex_c",false},
-        {"Hyperstone","panorama/images/items/hyperstone_png.vtex_c",false},
-        {"Kaya","panorama/images/items/kaya_png.vtex_c",false},
-        {"Kaya and Sange","panorama/images/items/kaya_and_sange_png.vtex_c",false},
-        {"Keen Optic","panorama/images/items/keen_optic_png.vtex_c",false},
-        {"Khanda","panorama/images/items/angels_demise_png.vtex_c",false},
-        {"Linken's Sphere","panorama/images/items/sphere_png.vtex_c",false},
-        {"Lotus Orb","panorama/images/items/lotus_orb_png.vtex_c",false},
-        {"Maelstrom","panorama/images/items/maelstrom_png.vtex_c",false},
-        {"Mage Slayer","panorama/images/items/mage_slayer_png.vtex_c",false},
-        {"Magic Wand","panorama/images/items/magic_wand_png.vtex_c",false},
-        {"Manta Style","panorama/images/items/manta_png.vtex_c",false},
-        {"Mantle of Intelligence","panorama/images/items/mantle_png.vtex_c",false},
-        {"Mask of Madness","panorama/images/items/mask_of_madness_png.vtex_c",false},
-        {"Mekansm","panorama/images/items/mekansm_png.vtex_c",false},
-        {"Meteor Hammer","panorama/images/items/meteor_hammer_png.vtex_c",false},
-        {"Minotaur Horn","panorama/images/items/minotaur_horn_png.vtex_c",false},
-        {"Mithril Hammer","panorama/images/items/mithril_hammer_png.vtex_c",false},
-        {"Mjollnir","panorama/images/items/mjollnir_png.vtex_c",false},
-        {"Monkey King Bar","panorama/images/items/monkey_king_bar_png.vtex_c",false},
-        {"Moon Shard","panorama/images/items/moon_shard_png.vtex_c",false},
-        {"Morbid Mask","panorama/images/items/lifesteal_png.vtex_c",false},
-        {"Mystic Staff","panorama/images/items/mystic_staff_png.vtex_c",false},
-        {"Necronomicon","panorama/images/items/necronomicon_png.vtex_c",false},
-        {"Necronomicon 2","panorama/images/items/necronomicon_2_png.vtex_c",false},
-        {"Necronomicon 3","panorama/images/items/necronomicon_3_png.vtex_c",false},
-        {"Necronomicon Recipe","panorama/images/items/recipe_png.vtex_c",false},
-        {"Null Talisman","panorama/images/items/null_talisman_png.vtex_c",false},
-        {"Nullifier","panorama/images/items/nullifier_png.vtex_c",false},
-        {"Oblivion Staff","panorama/images/items/oblivion_staff_png.vtex_c",false},
-        {"Observer and Sentry Wards","panorama/images/items/ward_dispenser_png.vtex_c",false},
-        {"Octarine Core","panorama/images/items/octarine_core_png.vtex_c",false},
-        {"Ogre Axe","panorama/images/items/ogre_axe_png.vtex_c",false},
-        {"Orb of Blight","panorama/images/items/blight_stone_png.vtex_c",false},
-        {"Orb of Corrosion","panorama/images/items/orb_of_corrosion_png.vtex_c",false},
-        {"Orb of Frost","panorama/images/items/orb_of_frost_png.vtex_c",false},
-        {"Orb of Venom","panorama/images/items/orb_of_venom_png.vtex_c",false},
-        {"Orchid Malevolence","panorama/images/items/orchid_png.vtex_c",false},
-        {"Overwhelming Blink","panorama/images/items/overwhelming_blink_png.vtex_c",false},
-        {"Paladin Sword","panorama/images/items/dark_carnival_game_mode/dc_paladin_sword_png.vtex_c",false},
-        {"Parasma","panorama/images/items/devastator_png.vtex_c",false},
-        {"Pavise","panorama/images/items/pavise_png.vtex_c",false},
-        {"Pelt of the Old Wolf","panorama/images/items/pelt_of_the_old_wolf_png.vtex_c",false},
-        {"Penta-Edged Sword","panorama/images/items/penta_edged_sword_png.vtex_c",false},
-        {"Perseverance","panorama/images/items/pers_png.vtex_c",false},
-        {"Phase Boots","panorama/images/items/phase_boots_png.vtex_c",false},
-        {"Phylactery","panorama/images/items/phylactery_png.vtex_c",false},
-        {"Pipe of Insight","panorama/images/items/pipe_png.vtex_c",false},
-        {"Platemail","panorama/images/items/platemail_png.vtex_c",false},
-        {"Point Booster","panorama/images/items/point_booster_png.vtex_c",false},
-        {"Power Treads","panorama/images/items/power_treads_png.vtex_c",false},
-        {"Prince's Knife","panorama/images/items/princes_knife_png.vtex_c",false},
-        {"Quarterstaff","panorama/images/items/quarterstaff_png.vtex_c",false},
-        {"Quelling Blade","panorama/images/items/quelling_blade_png.vtex_c",false},
-        {"Quickening Charm","panorama/images/items/dark_carnival_game_mode/dc_quickening_charm_png.vtex_c",false},
-        {"Radiance","panorama/images/items/radiance_png.vtex_c",false},
-        {"Reaver","panorama/images/items/reaver_png.vtex_c",false},
-        {"Refresher Orb","panorama/images/items/refresher_png.vtex_c",false},
-        {"Ring of Basilius","panorama/images/items/ring_of_basilius_png.vtex_c",false},
-        {"Ring of Health","panorama/images/items/ring_of_health_png.vtex_c",false},
-        {"Ring of Protection","panorama/images/items/ring_of_protection_png.vtex_c",false},
-        {"Ring of Regen","panorama/images/items/ring_of_regen_png.vtex_c",false},
-        {"Ring of Tarrasque","panorama/images/items/ring_of_tarrasque_png.vtex_c",false},
-        {"Ristul's Devotion","panorama/images/items/ristuls_devotion_png.vtex_c",false},
-        {"Robe of the Magi","panorama/images/items/robe_png.vtex_c",false},
-        {"Rod of Atos","panorama/images/items/rod_of_atos_png.vtex_c",false},
-        {"Sabatons of Mordiggian","panorama/images/items/berserkers_sabatons_png.vtex_c",false},
-        {"Sacred Relic","panorama/images/items/relic_png.vtex_c",false},
-        {"Sage's Mask","panorama/images/items/sobi_mask_png.vtex_c",false},
-        {"Sange","panorama/images/items/sange_png.vtex_c",false},
-        {"Sange and Yasha","panorama/images/items/sange_and_yasha_png.vtex_c",false},
-        {"Satanic","panorama/images/items/satanic_png.vtex_c",false},
-        {"Scythe of Vyse","panorama/images/items/sheepstick_png.vtex_c",false},
-        {"Shadow Amulet","panorama/images/items/shadow_amulet_png.vtex_c",false},
-        {"Shadow Blade","panorama/images/items/invis_sword_png.vtex_c",false},
-        {"Shawl","panorama/images/items/shawl_png.vtex_c",false},
-        {"Shiva's Guard","panorama/images/items/shivas_guard_png.vtex_c",false},
-        {"Silver Edge","panorama/images/items/silver_edge_png.vtex_c",false},
-        {"Skull Basher","panorama/images/items/basher_png.vtex_c",false},
-        {"Skypiercer","panorama/images/items/skypiercer_png.vtex_c",false},
-        {"Slippers of Agility","panorama/images/items/slippers_png.vtex_c",false},
-        {"Slippers of the Abyss","panorama/images/items/slippers_of_the_abyss_png.vtex_c",false},
-        {"Solar Crest","panorama/images/items/solar_crest_png.vtex_c",false},
-        {"Soul Booster","panorama/images/items/soul_booster_png.vtex_c",false},
-        {"Soul Ring","panorama/images/items/soul_ring_png.vtex_c",false},
-        {"Specialist's Array","panorama/images/items/specialists_array_png.vtex_c",false},
-        {"Spell Prism","panorama/images/items/dark_carnival_game_mode/dc_spell_prism_png.vtex_c",false},
-        {"Spirit Vessel","panorama/images/items/spirit_vessel_png.vtex_c",false},
-        {"Splintmail","panorama/images/items/splintmail_png.vtex_c",false},
-        {"Staff of Wizardry","panorama/images/items/staff_of_wizardry_png.vtex_c",false},
-        {"Starforge","panorama/images/items/starforge_png.vtex_c",false},
-        {"Swift Blink","panorama/images/items/swift_blink_png.vtex_c",false},
-        {"Talisman of Evasion","panorama/images/items/talisman_of_evasion_png.vtex_c",false},
-        {"Telescope","panorama/images/items/spy_gadget_png.vtex_c",false},
-        {"Tiara of Selemene","panorama/images/items/tiara_of_selemene_png.vtex_c",false},
-        {"Timeless Relic","panorama/images/items/dark_carnival_game_mode/dc_timeless_relic_png.vtex_c",false},
-        {"Tranquil Boots","panorama/images/items/tranquil_boots_png.vtex_c",false},
-        {"Treads of Ermacor","panorama/images/items/treads_of_ermacor_png.vtex_c",false},
-        {"Trickster Cloak","panorama/images/items/dark_carnival_game_mode/dc_trickster_cloak_png.vtex_c",false},
-        {"Trident","panorama/images/items/dark_carnival_game_mode/dc_trident_png.vtex_c",false},
-        {"Ultimate Orb","panorama/images/items/ultimate_orb_png.vtex_c",false},
-        {"Urn of Shadows","panorama/images/items/urn_of_shadows_png.vtex_c",false},
-        {"Vambrace","panorama/images/items/vambrace_png.vtex_c",false},
-        {"Vampire Fangs","panorama/images/items/vampire_fangs_png.vtex_c",false},
-        {"Vanguard","panorama/images/items/vanguard_png.vtex_c",false},
-        {"Veil of Discord","panorama/images/items/veil_of_discord_png.vtex_c",false},
-        {"Vermillion Robe","panorama/images/items/dark_carnival_game_mode/vermillion_robe_png.vtex_c",false},
-        {"Vindicator's Axe","panorama/images/items/vindicators_axe_png.vtex_c",false},
-        {"Vitality Booster","panorama/images/items/vitality_booster_png.vtex_c",false},
-        {"Vladmir's Offering","panorama/images/items/vladmir_png.vtex_c",false},
-        {"Void Stone","panorama/images/items/void_stone_png.vtex_c",false},
-        {"Voodoo Mask","panorama/images/items/voodoo_mask_png.vtex_c",false},
-        {"Wand of the Brine","panorama/images/items/wand_of_the_brine_png.vtex_c",false},
-        {"Watcher's Gaze","panorama/images/items/watchers_gaze_png.vtex_c",false},
-        {"Wind Lace","panorama/images/items/wind_lace_png.vtex_c",false},
-        {"Wind Waker","panorama/images/items/wind_waker_png.vtex_c",false},
-        {"Witch Blade","panorama/images/items/witch_blade_png.vtex_c",false},
-        {"Wizard Hat","panorama/images/items/wizard_hat_png.vtex_c",false},
-        {"Wraith Band","panorama/images/items/wraith_band_png.vtex_c",false},
-        {"Wraith Pact","panorama/images/items/wraith_pact_png.vtex_c",false},
-        {"Yasha","panorama/images/items/yasha_png.vtex_c",false},
-        {"Yasha and Kaya","panorama/images/items/yasha_and_kaya_png.vtex_c",false},
-    }
-    local pools={
-        arc_warden={3,5,6,7,13,14,16,17,19,20,21,26,28,31,32,35,36,38,39,40,41,46,47,54,55,57,61,63,67,71,72,74,75,76,77,78,81,83,91,95,96,97,98,99,101,104,105,107,108,113,114,117,118,119,120,121,123,128,129,131,132,135,140,142,145,146,147,148,152,155,160,161,164,165,166,167,176,181,182,185,187,188,191,193,195,196,199,204,206,207,209,210,211,214,216,217},
-        axe={5,6,7,10,11,12,14,16,17,19,20,21,28,31,32,33,34,37,38,39,40,41,42,44,45,61,63,64,65,71,75,78,80,83,86,87,91,97,108,112,113,117,118,123,128,134,135,139,140,141,143,144,145,146,149,151,152,154,155,156,158,159,160,162,163,164,165,166,167,171,172,176,182,184,185,188,191,193,196,199,200,202,204,205,206,207,210,211,214,216},
-        bex={3,5,6,7,8,9,10,12,14,16,17,19,20,21,24,26,27,28,31,34,37,38,39,41,42,43,44,45,48,49,50,51,52,56,62,63,67,71,75,76,77,78,79,82,83,84,87,88,91,97,98,99,108,110,113,117,118,119,120,121,123,127,128,134,135,137,140,143,144,145,146,151,152,154,155,156,157,158,159,160,163,164,165,166,169,171,172,176,178,179,182,184,185,188,190,191,192,193,194,195,196,199,200,201,202,204,205,206,207,208,210,211,213,214,216,217},
-        crystal_maiden={3,5,6,7,8,9,10,16,17,19,21,24,26,27,28,31,34,36,37,38,39,41,42,43,45,48,49,50,51,52,56,57,62,63,67,71,75,76,77,78,79,81,82,84,88,98,99,108,110,113,117,118,119,120,121,123,127,128,135,137,140,142,143,144,145,152,154,155,156,157,158,160,161,164,165,169,171,172,176,178,179,182,184,185,189,190,191,192,194,196,199,201,204,206,207,208,210,211,213,214},
-        dark_seer={3,5,6,7,8,9,10,12,14,16,17,19,20,21,24,26,27,28,31,34,37,38,39,41,42,43,45,62,63,67,71,75,76,77,78,79,80,82,83,84,87,88,97,98,99,108,110,112,113,117,118,119,120,121,123,127,128,134,135,137,140,143,144,145,146,152,154,155,156,157,158,159,160,164,165,169,171,172,176,178,179,182,184,185,190,191,192,193,194,196,199,200,201,204,205,206,207,208,210,211,213,214},
-        dawnbreaker={5,6,7,9,10,11,12,14,16,17,19,20,21,28,31,32,33,34,37,38,39,40,41,42,44,45,46,47,54,55,61,63,64,65,75,78,80,83,84,86,87,88,91,97,108,109,110,112,113,117,118,123,128,129,134,135,139,140,141,143,144,145,146,148,149,151,152,154,155,156,157,158,159,160,162,163,164,165,166,167,171,172,176,182,184,185,188,191,193,196,199,200,202,203,204,205,206,207,209,210,213,214,216},
-        dazzle={3,5,6,7,8,9,10,14,16,17,19,20,21,26,27,28,31,34,36,37,39,40,41,42,45,46,47,54,55,57,61,62,63,67,71,75,76,77,78,82,83,84,88,91,95,98,99,108,110,113,118,119,120,121,123,127,128,129,137,140,142,143,145,146,152,154,155,156,157,158,160,164,165,166,169,171,176,178,179,182,185,189,190,191,192,193,194,195,196,204,206,208,209,210,211,213,214,216,217},
-        gyrocopter={5,6,7,11,13,14,16,17,19,20,21,28,31,32,35,37,38,39,40,41,46,47,54,55,61,63,65,67,71,72,74,75,77,78,83,91,95,96,97,98,99,104,105,108,109,113,114,116,117,118,123,127,128,129,131,132,135,140,141,144,145,146,147,148,152,155,156,160,162,164,165,167,172,176,177,179,181,182,184,185,187,188,190,191,193,196,199,203,204,206,207,209,210,211,214,216},
-        hoodwink={3,5,6,7,9,13,14,16,17,19,20,21,26,28,31,32,35,36,37,38,39,40,41,43,46,47,54,55,57,61,63,67,71,74,75,76,77,78,79,81,82,83,84,88,91,95,96,97,98,101,104,105,108,110,113,114,118,119,120,121,123,127,128,129,132,137,140,142,145,146,147,148,152,154,155,156,157,160,161,164,169,171,176,178,179,181,182,185,187,188,189,190,191,193,194,196,204,206,208,209,210,211,213,214,216,217},
-        invoker={3,5,6,7,8,9,13,14,16,17,19,21,22,24,25,26,28,31,32,36,37,38,39,40,43,45,48,49,50,51,52,56,57,61,63,67,70,71,75,76,77,78,79,81,83,84,88,95,98,99,108,110,113,117,118,119,120,121,123,125,127,128,133,134,135,140,142,144,145,146,152,153,154,155,157,158,160,161,164,165,166,172,176,179,182,184,185,189,190,191,193,195,196,199,201,204,206,207,210,211,213,214,216,217},
-        keeper_of_the_light={3,5,6,7,8,9,10,14,16,17,19,20,21,24,26,27,28,31,34,37,38,39,41,42,43,45,48,49,50,51,52,56,62,63,67,71,75,76,77,78,79,81,82,84,88,98,99,108,110,113,117,118,119,120,121,123,127,128,135,137,140,143,144,145,152,154,155,156,157,158,159,160,161,164,165,166,169,171,172,176,178,179,182,184,185,189,190,191,192,194,195,196,199,201,204,205,206,207,208,210,211,213,214,216,217},
-        kez={5,6,7,11,14,15,16,17,19,20,21,28,31,32,33,34,35,37,39,40,41,46,47,54,55,57,61,63,64,65,67,71,72,74,75,78,83,86,91,97,98,99,104,105,107,108,109,113,114,116,117,118,123,127,128,129,131,132,135,139,140,141,145,146,147,148,149,152,154,155,156,159,160,162,163,164,165,166,167,176,177,179,182,184,185,187,188,190,193,195,196,199,203,204,205,206,207,209,210,211,214,216,217},
-        kunkka={5,6,7,11,12,14,15,16,17,19,20,21,28,31,32,33,34,37,38,39,40,44,46,47,54,55,61,63,64,67,71,72,75,78,80,83,86,87,91,97,108,109,112,113,117,118,123,127,128,129,131,134,135,139,140,141,144,145,146,148,149,151,152,154,155,156,159,160,162,163,164,165,167,172,176,177,179,182,184,185,188,190,191,193,196,199,200,202,204,205,206,207,209,210,211,214},
-        largo={3,5,6,7,9,10,12,16,17,19,20,24,26,27,28,31,34,36,37,38,39,40,41,42,44,45,46,57,62,63,67,71,75,76,77,78,80,82,84,87,88,91,97,98,99,101,108,110,113,117,118,119,120,121,123,127,128,135,137,140,142,143,144,145,151,152,154,155,156,157,158,159,160,163,164,165,169,171,172,176,178,179,182,184,185,188,189,190,191,192,194,196,199,200,201,202,204,205,206,207,208,210,211,213,214},
-        legion_commander={5,6,7,10,11,12,14,15,16,17,19,20,21,28,31,32,33,34,35,37,38,39,40,41,42,44,45,46,47,54,55,61,63,64,65,78,80,83,86,87,91,97,108,109,112,113,117,118,123,128,129,134,135,139,140,141,143,144,145,146,148,149,151,152,154,155,156,158,159,160,162,163,164,165,166,167,171,176,177,182,184,185,188,193,196,199,200,202,203,204,205,206,207,209,210,214,216},
-        lina={3,5,6,7,8,9,13,14,16,17,19,20,21,22,24,26,28,31,32,35,37,38,39,40,43,45,46,47,48,49,50,51,52,54,56,57,61,63,65,67,71,75,76,77,78,79,81,83,84,88,95,96,97,98,101,104,108,109,110,113,114,116,117,118,119,120,121,123,125,127,128,132,135,136,140,141,142,145,146,148,152,154,155,156,157,160,161,164,165,167,176,177,179,181,182,185,188,189,190,191,193,196,199,201,203,204,206,207,208,210,211,212,213,214,216,217},
-        marci={5,6,7,10,11,14,16,17,19,20,21,28,31,32,33,34,35,37,39,40,41,42,44,45,46,47,54,61,63,64,65,67,71,74,75,78,80,83,86,91,97,104,105,108,109,112,113,114,116,117,118,123,127,128,132,134,135,139,140,141,143,145,146,147,148,149,151,152,154,155,156,158,159,160,162,163,164,165,166,167,171,176,177,179,182,184,185,188,190,193,196,199,200,202,203,204,205,206,207,210,211,214,216},
-        mars={5,6,7,10,11,12,14,16,17,19,20,21,28,31,32,33,34,37,38,39,40,41,42,44,45,61,63,64,65,71,75,78,80,83,86,87,91,97,108,112,113,117,118,123,128,134,135,139,140,141,143,144,145,146,149,151,152,154,155,156,158,159,160,162,163,164,165,166,167,171,172,176,182,184,185,188,191,193,196,199,200,202,204,205,206,207,210,211,214,216},
-        mirana={3,5,6,7,9,13,14,16,17,19,20,21,28,31,32,35,37,39,40,46,47,54,57,61,63,65,67,71,75,76,77,78,82,83,84,88,95,96,97,98,99,104,107,108,109,110,113,114,116,117,118,123,127,128,132,135,137,140,141,145,146,148,152,154,155,156,157,160,164,165,166,167,169,171,176,177,178,179,181,182,185,187,188,190,191,193,194,195,196,199,203,204,206,207,210,211,213,214,216,217},
-        muerta={3,5,6,7,13,14,16,17,19,20,21,22,24,26,28,31,32,36,37,39,40,41,43,46,47,54,57,61,63,67,71,74,75,77,78,79,83,95,96,97,98,104,105,108,109,113,114,117,118,119,120,121,123,125,127,128,132,135,136,140,141,142,145,146,147,148,152,155,160,164,165,176,177,179,181,182,185,187,188,189,190,191,193,196,199,201,203,204,206,207,208,210,211,212,214,216,217},
-        oracle={3,5,6,7,8,9,10,14,16,17,19,20,21,24,26,27,28,31,34,36,37,38,39,40,41,42,43,45,46,48,49,50,51,52,56,57,62,63,67,70,71,75,76,77,78,79,82,84,88,98,99,101,108,110,113,117,118,119,120,121,123,127,128,135,137,140,142,143,144,145,152,154,155,156,157,158,160,164,165,166,169,171,172,176,178,179,182,184,185,189,190,191,192,194,195,196,199,201,204,206,207,208,210,211,213,214,216,217},
-        snapfire={3,5,6,7,13,14,16,17,19,20,24,26,28,31,32,36,37,38,39,40,46,47,54,55,57,61,63,67,71,75,76,77,78,80,81,82,83,87,91,95,96,97,98,99,104,108,109,113,114,117,118,119,120,121,123,127,128,129,132,135,137,140,141,142,145,146,148,152,155,156,160,161,164,165,167,169,171,176,177,178,179,181,182,185,188,189,190,191,193,194,196,199,201,203,204,206,207,208,209,210,211,213,214,216},
-        sniper={3,5,6,7,11,13,14,16,17,19,20,21,22,28,31,32,35,37,39,40,46,47,54,55,57,61,63,65,67,71,72,75,77,78,83,91,95,96,97,98,99,101,104,108,109,113,114,115,116,117,118,123,128,129,131,132,135,140,141,142,145,146,148,152,155,156,160,162,164,165,167,176,177,181,182,185,187,188,189,191,193,196,199,203,206,207,209,210,211,214,216},
-        spirit_breaker={5,6,7,10,11,12,14,16,17,19,20,21,28,31,34,37,38,39,41,42,44,45,54,63,65,67,71,74,75,78,80,82,83,87,91,97,98,99,105,108,109,112,113,117,118,123,127,128,132,134,135,137,140,141,143,144,145,147,148,151,152,154,155,156,158,159,160,162,163,164,165,166,169,171,172,176,177,178,179,182,184,185,188,190,191,194,195,196,199,200,202,203,204,205,206,207,210,211,213,214,216,217},
-        techies={3,5,6,7,8,9,10,14,16,17,19,21,24,26,27,28,31,34,36,37,38,39,41,42,43,45,48,49,50,51,52,56,57,62,63,67,71,75,76,77,78,79,80,81,82,84,87,88,98,99,108,110,113,118,119,120,121,123,127,128,137,140,142,143,144,145,152,154,155,156,157,158,160,161,164,165,166,169,171,172,176,178,179,182,184,185,189,190,191,192,194,195,196,201,204,206,207,208,210,211,213,214,216,217},
-        shredder={3,5,6,7,8,9,10,12,16,17,19,21,24,26,28,31,34,37,38,39,41,42,43,44,45,48,49,50,51,52,56,63,67,71,75,76,77,78,79,80,82,84,87,88,91,97,98,99,108,110,112,113,117,118,119,120,121,123,127,128,134,135,137,140,143,144,145,151,152,154,155,156,157,158,160,163,164,165,169,171,172,176,178,179,182,184,185,188,190,191,194,196,199,200,201,202,204,206,207,210,211,213,214},
-        troll_warlord={5,6,7,11,13,14,15,16,17,19,20,21,28,31,32,33,34,35,37,39,40,41,46,47,54,55,61,63,64,65,71,72,74,75,78,80,83,86,91,96,97,104,105,108,109,113,114,116,117,118,123,128,129,131,132,135,139,140,141,145,146,147,148,149,152,154,155,156,159,160,162,163,164,165,166,167,176,177,181,182,184,185,187,188,193,196,199,203,205,206,207,209,210,211,214,216},
-        ursa={5,6,7,11,14,15,16,17,19,20,21,28,31,32,33,34,35,37,39,40,41,46,47,54,55,61,63,64,65,71,72,74,75,78,80,83,86,91,97,104,105,108,109,113,114,116,117,118,123,128,129,131,132,135,139,140,141,145,146,147,148,149,152,154,155,156,159,160,162,163,164,165,166,167,176,177,182,184,185,187,188,193,196,199,203,205,206,207,209,210,211,214,216},
-        venomancer={3,5,6,7,9,13,14,16,17,19,20,22,24,26,27,28,31,32,34,36,37,38,39,41,44,54,57,61,62,63,67,71,74,75,76,77,78,80,81,82,84,88,91,96,98,99,105,108,109,110,113,117,118,119,120,121,123,125,127,128,132,135,136,137,140,141,142,144,145,147,148,151,152,154,155,156,157,158,160,161,163,164,165,166,169,171,172,176,177,178,179,181,182,184,185,188,189,190,191,192,194,195,196,199,200,201,202,203,204,206,207,208,210,211,212,213,214,216,217},
-        void_spirit={5,6,7,8,9,14,16,17,19,20,21,22,24,26,28,31,35,37,38,39,40,41,43,45,46,47,48,49,50,51,52,54,56,63,65,67,71,74,75,78,79,81,83,84,88,97,98,99,104,105,108,109,110,113,114,116,117,118,119,120,121,123,125,127,128,132,135,136,140,141,145,146,147,148,152,154,155,156,157,160,161,164,165,166,167,176,177,179,182,185,188,190,191,193,195,196,199,201,203,204,206,207,208,210,211,212,213,214,216,217},
-        windrunner={5,6,7,13,14,16,17,19,20,21,22,28,31,32,37,39,40,41,46,47,54,55,61,63,65,67,71,72,74,75,77,78,82,83,91,95,96,97,98,99,104,105,108,109,113,114,115,116,117,118,123,127,128,129,131,132,135,137,140,145,146,147,148,152,155,156,160,164,165,166,167,169,171,176,178,179,181,182,185,187,188,190,193,194,195,196,199,203,204,206,207,209,210,211,213,214,216,217},
-    }
-    local filter=group:Switch("Только для героя",true)
-    filter:ToolTip("Лавка героя и компоненты его сборки. Дополнительные компоненты из гайда могут не выпадать отдельно.")
-    local status=group:Label("Все предметы")
-    local entries=catalog
-    local picker=group:MultiSelect("Shop target pictures",entries,false)
-    picker:ForceLocalization("Нужные предметы")
-    picker:ToolTip("Полный список с иконками. Ниже — сборка героя и её компоненты. Повторный выбор снимает цель.")
-    local selected=group:Label("Без цели")
-    local targets,releases,attempts,revision={},{},{},0
-    local busy,applyChoice
-    local function reflect()
-        local list={}
-        for _,e in ipairs(entries) do if targets[e[1]] then list[#list+1]=e[1] end end
-        busy=true
-        local ok,err=pcall(function()
-            picker:Set(list)
-            for _,e in ipairs(entries) do
-                local on=targets[e[1]]==true
-                if picker:Get(e[1])~=on then picker:Set(e[1],on) end
-            end
-        end)
-        busy=false
-        if not ok then error(err) end
-        revision=revision+1
-        selected:ForceLocalization(#list==0 and "Без цели" or #list==1 and list[1] or "Выбрано · "..#list)
-    end
-    picker:OneItemSelection(false)
-    for _,v in ipairs(picker:ListEnabled()) do targets[v]=true end
-    picker:SetCallback(function()
-        if busy or not applyChoice then return end
-        local set={}
-        for _,e in ipairs(entries) do if picker:Get(e[1]) then set[e[1]]=true end end
-        applyChoice(set)
-    end,false)
-    reflect()
-    local lastPool,refreshAt
-    local guideParts={}
-    local function refresh(force)
-        if not force and os.clock()<(refreshAt or 0) then return end
-        refreshAt=os.clock()+0.5
-        local hero=filter:Get() and Heroes.GetLocal()
-        local key=hero and (NPC.GetUnitName(hero) or ""):gsub("^npc_dota_hero_","")
-        local pool=pools[key]
-        local baseCount=pool and #pool or 0
-        if pool and guideParts[key] then
-            local allowed={}
-            for _,id in ipairs(pool) do allowed[id]=true end
-            pool={}
-            for i,row in ipairs(catalog) do
-                if allowed[i] or guideParts[key][row[1]] then pool[#pool+1]=i end
-            end
-        end
-        local id=pool and key or "*"
-        if lastPool==id then return end
-        local list,keep={},{}
-        for i=1,pool and #pool or #catalog do
-            local row=catalog[pool and pool[i] or i]
-            local match=targets[row[1]]==true
-            if match then keep[row[1]]=true end
-            list[i]={row[1],row[2],match}
-        end
-        busy=true
-        local ok=pcall(function()
-            picker:Update(list,false)
-            
-        end)
-        busy=false
-        if not ok then
-            targets={}
-            status:ForceLocalization("Ошибка фильтра")
-            return false
-        end
-        entries=list targets=keep lastPool=id
-        reflect()
-        local extra=#list-baseCount
-        status:ForceLocalization(pool and ("Для героя · "..baseCount..(extra>0 and "  + "..extra.." из гайда" or "")) or "Все предметы · "..#list)
-    end
-    local plans={
-        ["broom handle"]={{"item_ring_of_protection", "item_quelling_blade", "item_recipe_broom_handle"}, {175, 100, 325}, {"ring of protection", "quelling blade"}},
-        ["elven tunic"]={{"item_pelt_of_the_old_wolf", "item_hyperstone", "item_talisman_of_evasion", "item_recipe_dc_elven_tunic"}, {1700, 2000, 1300, 500}, {"pelt of the old wolf", "hyperstone", "talisman of evasion"}},
-        ["enchanted quiver"]={{"item_broadsword", "item_staff_of_wizardry", "item_recipe_dc_enchanted_quiver"}, {1000, 1000, 700}, {"broadsword", "staff of wizardry"}},
-        ["fairy's trinket"]={{"item_fluffy_hat", "item_mantle", "item_recipe_dc_fairy_trinket"}, {250, 140, 460}, {"fluffy hat", "mantle of intelligence"}},
-        ["giant's ring"]={{"item_ring_of_health", "item_reaver", "item_ogre_axe", "item_recipe_dc_giants_ring"}, {700, 2800, 1000, 1200}, {"ring of health", "reaver", "ogre axe"}},
-        ["paladin sword"]={{"item_sange", "item_vampire_fangs", "item_recipe_dc_paladin_sword"}, {2000, 1850, 1000}, {"sange", "vampire fangs"}},
-        ["pelt of the old wolf"]={{"item_wind_lace", "item_ring_of_protection", "item_talisman_of_evasion"}, {225, 175, 1300}, {"wind lace", "ring of protection", "talisman of evasion"}},
-        ["slippers of the abyss"]={{"item_phase_boots", "item_mask_of_madness", "item_talisman_of_evasion", "item_recipe_slippers_of_the_abyss"}, {1450, 1800, 1300, 1150}, {"phase boots", "mask of madness", "talisman of evasion"}},
-        ["spell prism"]={{"item_dc_quickening_charm", "item_ultimate_orb", "item_recipe_dc_spell_prism"}, {2000, 2800, 600}, {"quickening charm", "ultimate orb"}},
-        ["timeless relic"]={{"item_dc_fairy_trinket", "item_mystic_staff", "item_recipe_dc_timeless_relic"}, {850, 2800, 1000}, {"fairy's trinket", "mystic staff"}},
-        ["trickster cloak"]={{"item_solar_crest", "item_glimmer_cape", "item_recipe_dc_trickster_cloak"}, {2575, 2150, 1200}, {"solar crest", "glimmer cape"}},
-        ["vampire fangs"]={{"item_lifesteal", "item_voodoo_mask", "item_recipe_vampire_fangs"}, {900, 650, 300}, {"morbid mask", "voodoo mask"}},
-        ["wand of the brine"]={{"item_mystic_staff", "item_kaya", "item_recipe_wand_of_the_brine"}, {2800, 2000, 600}, {"mystic staff", "kaya"}},
-        ["watcher's gaze"]={{"item_desolator", "item_helm_of_iron_will", "item_recipe_watchers_gaze"}, {3500, 975, 1500}, {"desolator", "helm of iron will"}},
-        ["aghanim's scepter"]={{"item_point_booster", "item_staff_of_wizardry", "item_ogre_axe", "item_blade_of_alacrity"}, {1200, 1000, 1000, 1000}, {"point booster", "staff of wizardry", "ogre axe", "blade of alacrity"}},
-        ["arcane blink"]={{"item_blink", "item_mystic_staff", "item_recipe_arcane_blink"}, {2250, 2800, 1750}, {"blink dagger", "mystic staff"}},
-        ["armlet of mordiggian"]={{"item_helm_of_iron_will", "item_gloves", "item_blades_of_attack", "item_recipe_armlet"}, {975, 450, 450, 625}, {"helm of iron will", "gloves of haste", "blades of attack"}},
-        ["assault cuirass"]={{"item_buckler", "item_hyperstone", "item_platemail", "item_recipe_assault"}, {425, 2000, 1400, 1300}, {"buckler", "hyperstone", "platemail"}},
-        ["battle fury"]={{"item_pers", "item_broadsword", "item_broadsword", "item_quelling_blade", "item_recipe_bfury"}, {1400, 1000, 1000, 100, 400}, {"perseverance", "broadsword", "broadsword", "quelling blade"}},
-        ["bloodslinger"]={{"item_sobi_mask", "item_mantle", "item_mantle", "item_blood_grenade", "item_recipe_bloodslinger"}, {175, 140, 140, 50, 420}, {"sage's mask", "mantle of intelligence", "mantle of intelligence", "blood grenade"}},
-        ["bloodstone"]={{"item_veil_of_discord", "item_soul_booster"}, {1700, 3000}, {"veil of discord", "soul booster"}},
-        ["bloodthorn"]={{"item_orchid", "item_oblivion_staff", "item_recipe_bloodthorn"}, {3275, 1625, 1350}, {"orchid malevolence", "oblivion staff"}},
-        ["butterfly"]={{"item_eagle", "item_talisman_of_evasion", "item_quarterstaff"}, {2800, 1300, 900}, {"eaglesong", "talisman of evasion", "quarterstaff"}},
-        ["consecrated wraps"]={{"item_vitality_booster", "item_shawl", "item_crown", "item_recipe_consecrated_wraps"}, {1000, 450, 450, 700}, {"vitality booster", "shawl", "crown"}},
-        ["crella's crozier"]={{"item_ghost", "item_soul_booster", "item_recipe_crellas_crozier"}, {1500, 3000, 300}, {"ghost scepter", "soul booster"}},
-        ["crimson guard"]={{"item_vanguard", "item_buckler", "item_helm_of_iron_will", "item_recipe_crimson_guard"}, {1700, 425, 975, 625}, {"vanguard", "buckler", "helm of iron will"}},
-        ["desolator"]={{"item_mithril_hammer", "item_mithril_hammer", "item_blight_stone"}, {1600, 1600, 300}, {"mithril hammer", "mithril hammer", "orb of blight"}},
-        ["drum of endurance"]={{"item_headdress", "item_belt_of_strength", "item_wind_lace", "item_recipe_ancient_janggo"}, {425, 450, 225, 525}, {"headdress", "belt of strength", "wind lace"}},
-        ["echo sabre"]={{"item_ogre_axe", "item_broadsword", "item_void_stone"}, {1000, 1000, 700}, {"ogre axe", "broadsword", "void stone"}},
-        ["essence distiller"]={{"item_urn_of_shadows", "item_chainmail", "item_wizard_hat", "item_recipe_essence_distiller"}, {875, 500, 250, 150}, {"urn of shadows", "chainmail", "wizard hat"}},
-        ["ethereal blade"]={{"item_ultimate_orb", "item_ghost", "item_recipe_ethereal_blade"}, {2800, 1500, 900}, {"ultimate orb", "ghost scepter"}},
-        ["eul's scepter of divinity"]={{"item_staff_of_wizardry", "item_void_stone", "item_wind_lace", "item_recipe_cyclone"}, {1000, 700, 225, 675}, {"staff of wizardry", "void stone", "wind lace"}},
-        ["eye of skadi"]={{"item_ultimate_orb", "item_ultimate_orb", "item_orb_of_frost"}, {2800, 2800, 300}, {"ultimate orb", "ultimate orb", "orb of frost"}},
-        ["falcon blade"]={{"item_blades_of_attack", "item_fluffy_hat", "item_sobi_mask", "item_recipe_falcon_blade"}, {450, 250, 175, 250}, {"blades of attack", "fluffy hat", "sage's mask"}},
-        ["glimmer cape"]={{"item_shadow_amulet", "item_shawl", "item_recipe_glimmer_cape"}, {900, 450, 800}, {"shadow amulet", "shawl"}},
-        ["harpoon"]={{"item_echo_sabre", "item_dragon_lance"}, {2700, 2000}, {"echo sabre", "dragon lance"}},
-        ["hurricane pike"]={{"item_force_staff", "item_dragon_lance", "item_recipe_hurricane_pike"}, {2200, 2000, 350}, {"force staff", "dragon lance"}},
-        ["kaya and sange"]={{"item_kaya", "item_sange"}, {2000, 2000}, {"kaya", "sange"}},
-        ["khanda"]={{"item_phylactery", "item_soul_booster"}, {2600, 3000}, {"phylactery", "soul booster"}},
-        ["lotus orb"]={{"item_pers", "item_platemail", "item_energy_booster", "item_recipe_lotus_orb"}, {1400, 1400, 800, 250}, {"perseverance", "platemail", "energy booster"}},
-        ["mage slayer"]={{"item_pers", "item_cloak", "item_blades_of_attack", "item_orb_of_venom"}, {1400, 900, 450, 350}, {"perseverance", "cloak", "blades of attack", "orb of venom"}},
-        ["mask of madness"]={{"item_lifesteal", "item_quarterstaff"}, {900, 900}, {"morbid mask", "quarterstaff"}},
-        ["mjollnir"]={{"item_maelstrom", "item_hyperstone", "item_recipe_mjollnir"}, {2950, 2000, 550}, {"maelstrom", "hyperstone"}},
-        ["moon shard"]={{"item_hyperstone", "item_hyperstone"}, {2000, 2000}, {"hyperstone", "hyperstone"}},
-        ["nullifier"]={{"item_relic", "item_splintmail"}, {3400, 950}, {"sacred relic", "splintmail"}},
-        ["oblivion staff"]={{"item_blitz_knuckles", "item_robe", "item_sobi_mask"}, {1000, 450, 175}, {"blitz knuckles", "robe of the magi", "sage's mask"}},
-        ["orb of corrosion"]={{"item_orb_of_frost", "item_blight_stone", "item_slippers", "item_slippers"}, {300, 300, 140, 140}, {"orb of frost", "orb of blight", "slippers of agility", "slippers of agility"}},
-        ["overwhelming blink"]={{"item_blink", "item_reaver", "item_recipe_overwhelming_blink"}, {2250, 2800, 1750}, {"blink dagger", "reaver"}},
-        ["pavise"]={{"item_wizard_hat", "item_fluffy_hat", "item_ring_of_protection", "item_recipe_pavise"}, {250, 250, 175, 575}, {"wizard hat", "fluffy hat", "ring of protection"}},
-        ["perseverance"]={{"item_ring_of_health", "item_void_stone"}, {700, 700}, {"ring of health", "void stone"}},
-        ["radiance"]={{"item_relic", "item_talisman_of_evasion"}, {3400, 1300}, {"sacred relic", "talisman of evasion"}},
-        ["ristul's devotion"]={{"item_vladmir", "item_splintmail", "item_voodoo_mask"}, {2200, 950, 650}, {"vladmir's offering", "splintmail", "voodoo mask"}},
-        ["sange and yasha"]={{"item_sange", "item_yasha"}, {2000, 2000}, {"sange", "yasha"}},
-        ["shadow blade"]={{"item_claymore", "item_blitz_knuckles", "item_shadow_amulet"}, {1350, 1000, 900}, {"claymore", "blitz knuckles", "shadow amulet"}},
-        ["silver edge"]={{"item_invis_sword", "item_demon_edge", "item_recipe_silver_edge"}, {3250, 2200, 250}, {"shadow blade", "demon edge"}},
-        ["skypiercer"]={{"item_heavens_halberd", "item_sange", "item_talisman_of_evasion", "item_recipe_skypiercer"}, {2400, 2000, 1300, 300}, {"heaven's halberd", "sange", "talisman of evasion"}},
-        ["solar crest"]={{"item_pavise", "item_chainmail", "item_wind_lace", "item_recipe_solar_crest"}, {1250, 500, 225, 600}, {"pavise", "chainmail", "wind lace"}},
-        ["soul booster"]={{"item_point_booster", "item_vitality_booster", "item_energy_booster"}, {1200, 1000, 800}, {"point booster", "vitality booster", "energy booster"}},
-        ["soul ring"]={{"item_ring_of_protection", "item_gauntlets", "item_gauntlets", "item_recipe_soul_ring"}, {175, 140, 140, 350}, {"ring of protection", "gauntlets of strength", "gauntlets of strength"}},
-        ["spirit vessel"]={{"item_urn_of_shadows", "item_diadem", "item_recipe_spirit_vessel"}, {875, 1000, 850}, {"urn of shadows", "diadem"}},
-        ["swift blink"]={{"item_blink", "item_eagle", "item_recipe_swift_blink"}, {2250, 2800, 1750}, {"blink dagger", "eaglesong"}},
-        ["vanguard"]={{"item_vitality_booster", "item_ring_of_health"}, {1000, 700}, {"vitality booster", "ring of health"}},
-        ["veil of discord"]={{"item_voodoo_mask", "item_robe", "item_fluffy_hat", "item_recipe_veil_of_discord"}, {650, 450, 250, 350}, {"voodoo mask", "robe of the magi", "fluffy hat"}},
-        ["vladmir's offering"]={{"item_buckler", "item_ring_of_basilius", "item_lifesteal", "item_blades_of_attack"}, {425, 425, 900, 450}, {"buckler", "ring of basilius", "morbid mask", "blades of attack"}},
-        ["wind waker"]={{"item_cyclone", "item_mystic_staff", "item_recipe_wind_waker"}, {2600, 2800, 1400}, {"eul's scepter of divinity", "mystic staff"}},
-        ["yasha and kaya"]={{"item_yasha", "item_kaya"}, {2000, 2000}, {"yasha", "kaya"}},
-        ["satanic"]={{"item_reaver","item_claymore","item_lifesteal"},{2800,1350,900},{"reaver","claymore","morbid mask"}},
-        ["monkey king bar"]={{"item_demon_edge","item_blitz_knuckles","item_quarterstaff","item_recipe_monkey_king_bar"},{2200,1000,900,900},{"demon edge","blitz knuckles","quarterstaff"}},
-        ["abyssal blade"]={{"item_basher", "item_dragon_lance", "item_recipe_abyssal_blade"}, {2875, 2000, 1275}, {"skull basher", "dragon lance"}},
-        ["aeon disk"]={{"item_vitality_booster", "item_energy_booster", "item_recipe_aeon_disk"}, {1000, 800, 1200}, {"vitality booster", "energy booster"}},
-        ["aether lens"]={{"item_energy_booster", "item_void_stone", "item_recipe_aether_lens"}, {800, 700, 600}, {"energy booster", "void stone"}},
-        ["black king bar"]={{"item_mithril_hammer", "item_ogre_axe", "item_recipe_black_king_bar"}, {1600, 1000, 1450}, {"mithril hammer", "ogre axe"}},
-        ["blade mail"]={{"item_broadsword", "item_splintmail", "item_recipe_blade_mail"}, {1000, 950, 400}, {"broadsword", "splintmail"}},
-        ["bracer"]={{"item_circlet", "item_gauntlets", "item_recipe_bracer"}, {155, 140, 210}, {"circlet", "gauntlets of strength"}},
-        ["caduceus"]={{"item_force_staff", "item_phylactery", "item_recipe_caduceus"}, {2200, 2600, 600}, {"force staff", "phylactery"}},
-        ["crystalys"]={{"item_claymore", "item_blades_of_attack", "item_recipe_lesser_crit"}, {1350, 450, 200}, {"claymore", "blades of attack"}},
-        ["daedalus"]={{"item_lesser_crit", "item_demon_edge", "item_recipe_greater_crit"}, {2000, 2200, 1000}, {"crystalys", "demon edge"}},
-        ["diffusal blade"]={{"item_blade_of_alacrity", "item_robe", "item_recipe_diffusal_blade"}, {1000, 450, 1050}, {"blade of alacrity", "robe of the magi"}},
-        ["disperser"]={{"item_diffusal_blade", "item_eagle", "item_recipe_disperser"}, {2500, 2800, 800}, {"diffusal blade", "eaglesong"}},
-        ["dragon lance"]={{"item_blade_of_alacrity", "item_belt_of_strength", "item_recipe_dragon_lance"}, {1000, 450, 550}, {"blade of alacrity", "belt of strength"}},
-        ["force staff"]={{"item_staff_of_wizardry", "item_fluffy_hat", "item_recipe_force_staff"}, {1000, 250, 950}, {"staff of wizardry", "fluffy hat"}},
-        ["guardian greaves"]={{"item_arcane_boots", "item_mekansm", "item_recipe_guardian_greaves"}, {1500, 1775, 1075}, {"arcane boots", "mekansm"}},
-        ["heart of tarrasque"]={{"item_reaver", "item_ring_of_tarrasque", "item_recipe_heart"}, {2800, 1700, 800}, {"reaver", "ring of tarrasque"}},
-        ["heaven's halberd"]={{"item_ogre_axe", "item_helm_of_iron_will", "item_recipe_heavens_halberd"}, {1000, 975, 425}, {"ogre axe", "helm of iron will"}},
-        ["helm of the dominator"]={{"item_helm_of_iron_will", "item_crown", "item_recipe_helm_of_the_dominator"}, {975, 450, 1125}, {"helm of iron will", "crown"}},
-        ["helm of the overlord"]={{"item_helm_of_the_dominator", "item_ultimate_orb", "item_recipe_helm_of_the_overlord"}, {2550, 2800, 300}, {"helm of the dominator", "ultimate orb"}},
-        ["holy locket"]={{"item_magic_wand", "item_crown", "item_recipe_holy_locket"}, {460, 450, 1340}, {"magic wand", "crown"}},
-        ["kaya"]={{"item_staff_of_wizardry", "item_robe", "item_recipe_kaya"}, {1000, 450, 550}, {"staff of wizardry", "robe of the magi"}},
-        ["maelstrom"]={{"item_mithril_hammer", "item_gloves", "item_recipe_maelstrom"}, {1600, 450, 900}, {"mithril hammer", "gloves of haste"}},
-        ["manta style"]={{"item_yasha", "item_diadem", "item_recipe_manta"}, {2000, 1000, 1550}, {"yasha", "diadem"}},
-        ["mekansm"]={{"item_headdress", "item_chainmail", "item_recipe_mekansm"}, {340, 500, 850}, {"headdress", "chainmail"}},
-        ["meteor hammer"]={{"item_kaya", "item_crown", "item_recipe_meteor_hammer"}, {2000, 450, 300}, {"kaya", "crown"}},
-        ["necronomicon"]={{"item_staff_of_wizardry", "item_belt_of_strength", "item_recipe_necronomicon"}, {1000, 450, 1250}, {"staff of wizardry", "belt of strength"}},
-        ["null talisman"]={{"item_circlet", "item_mantle", "item_recipe_null_talisman"}, {155, 140, 210}, {"circlet", "mantle of intelligence"}},
-        ["orchid malevolence"]={{"item_oblivion_staff", "item_claymore", "item_recipe_orchid"}, {1625, 1350, 300}, {"oblivion staff", "claymore"}},
-        ["parasma"]={{"item_witch_blade", "item_mystic_staff", "item_recipe_devastator"}, {2775, 2800, 400}, {"witch blade", "mystic staff"}},
-        ["phylactery"]={{"item_pers", "item_diadem", "item_recipe_phylactery"}, {1400, 1000, 200}, {"perseverance", "diadem"}},
-        ["refresher orb"]={{"item_ring_of_tarrasque", "item_tiara_of_selemene", "item_recipe_refresher"}, {1700, 1700, 1600}, {"ring of tarrasque", "tiara of selemene"}},
-        ["rod of atos"]={{"item_staff_of_wizardry", "item_vitality_booster", "item_recipe_rod_of_atos"}, {1000, 1000, 250}, {"staff of wizardry", "vitality booster"}},
-        ["sange"]={{"item_ogre_axe", "item_belt_of_strength", "item_recipe_sange"}, {1000, 450, 550}, {"ogre axe", "belt of strength"}},
-        ["scythe of vyse"]={{"item_mystic_staff", "item_tiara_of_selemene", "item_recipe_sheepstick"}, {2800, 1700, 700}, {"mystic staff", "tiara of selemene"}},
-        ["skull basher"]={{"item_mithril_hammer", "item_belt_of_strength", "item_recipe_basher"}, {1600, 450, 825}, {"mithril hammer", "belt of strength"}},
-        ["specialist's array"]={{"item_blade_of_alacrity", "item_broadsword", "item_recipe_specialists_array"}, {1000, 1000, 550}, {"blade of alacrity", "broadsword"}},
-        ["starforge"]={{"item_meteor_hammer", "item_ultimate_orb", "item_recipe_starforge"}, {2750, 2800, 450}, {"meteor hammer", "ultimate orb"}},
-        ["witch blade"]={{"item_oblivion_staff", "item_chainmail", "item_recipe_witch_blade"}, {1625, 500, 650}, {"oblivion staff", "chainmail"}},
-        ["wraith band"]={{"item_circlet", "item_slippers", "item_recipe_wraith_band"}, {155, 140, 210}, {"circlet", "slippers of agility"}},
-        ["wraith pact"]={{"item_vladmir", "item_point_booster", "item_recipe_wraith_pact"}, {2200, 1200, 400}, {"vladmir's offering", "point booster"}},
-        ["yasha"]={{"item_blade_of_alacrity", "item_boots_of_elves", "item_recipe_yasha"}, {1000, 450, 550}, {"blade of alacrity", "band of elvenskin"}},
-    }
-    local pin=group:Switch("Закреплять цель",false)
-    local source=group:Combo("Заменить",{"Автовыбор","Карточка 1","Карточка 2","Карточка 3","Карточка 4"},0)
-    local info=group:Label("Выбери цель")
-    local label=group:Label("Замена по кнопке")
-    local state,requested,names,costs,parts,current,lastPin,nextCheck
-    local function show(text) label:ForceLocalization(text) end
-    applyChoice=function(set)
-        if state or requested then reflect() return end
-        if type(set)=="string" then
-            local name=set
-            set={}
-            for k in pairs(targets) do set[k]=true end
-            set[name]=not targets[name] or nil
-        end
-        for name in pairs(targets) do
-            if not set[name] and master:Get() then releases[name]=true attempts[name]=nil end
-        end
-        for name in pairs(set) do
-            releases[name]=nil
-            if not targets[name] then pin:Set(true) attempts[name]=nil end
-        end
-        targets=set
-        reflect()
-        nextCheck=nil
-        show(next(targets) and "Замена по кнопке" or "Выбор снят")
-    end
-    local clear=group:Button("Снять все и открепить",function() applyChoice({}) end,false,1.0)
-    local function stop(msg)
-        state=nil requested=false show(msg)
-    end
-    local function valid(p) return p and p:IsValid() and p:IsVisible() end
-    local function scan(p,skip,depth)
-        if depth>10 or not valid(p) or p:GetID()==skip or p:GetPanelType()=="DOTADarkCarnivalAugmentDetails" then return "" end
-        local text=""
-        if p:GetPanelType()=="Label" then text=(p:GetText() or ""):gsub("<[^>]+>",""):lower() end
-        for i=0,p:GetChildCount()-1 do text=text.." "..scan(p:GetChild(i),skip,depth+1) end
-        return text
-    end
-    local function shop()
-        if Engine.GetLevelNameShort()~="camp" then return end
-        local hud=Panorama.GetPanelByName("DotaHud",false)
-        if not valid(hud) then return end
-        local root=hud:FindChildTraverse("CustomUIRoot")
-        if not valid(root) or not root:HasClass("ShopIsOpen") then return end
-        local box=root:FindChildTraverse("BasicItemsContainer")
-        if valid(box) then return box end
-    end
-    local function makeGuide()
 local heroes={{"Arc Warden","arc_warden","B","37%",{"Daedalus 65%","Power Treads 63%","Hydra's Breath 55%","Mjollnir 48%","Satanic 34%","Aghanim's Scepter 27%","Trident 35%","Ballista 20%","Treads of Ermacor 18%"},{"Legion Commander 45%","Kunkka 36%","Axe 36%","Lina 33%"},{"Spark Wraith, затем Magnetic Field, затем Flux","Spark Wraith, затем Flux, затем Magnetic Field","Magnetic Field, затем Spark Wraith, затем Flux"},{"Spark Wraith   1, 3, 5, 7","Magnetic Field   2, 4, 8, 9","Flux   10, 11, 13, 14","Tempest Double   6, 12, 15"},{"Длительность   Flux  6 → 12","Доп. скорость атаки   Magnetic Field  120 → 200","Радиус попадания   Spark Wraith  225 → 450","Число рун   Runic Infusion  2 → 4","Дальность применения   Tempest Double  700 → 1000"},"heroes/npc_dota_hero_arc_warden",{"items/greater_crit","items/power_treads","items/hydras_breath","items/mjollnir","items/satanic","items/ultimate_scepter","items/dark_carnival_game_mode/dc_trident","items/ballista","items/treads_of_ermacor"},{{"spellicons/arc_warden_spark_wraith","spellicons/arc_warden_magnetic_field","spellicons/arc_warden_flux"},{"spellicons/arc_warden_spark_wraith","spellicons/arc_warden_flux","spellicons/arc_warden_magnetic_field"},{"spellicons/arc_warden_magnetic_field","spellicons/arc_warden_spark_wraith","spellicons/arc_warden_flux"}},{"spellicons/arc_warden_spark_wraith","spellicons/arc_warden_magnetic_field","spellicons/arc_warden_flux","spellicons/arc_warden_tempest_double"},{"spellicons/arc_warden_flux","spellicons/arc_warden_magnetic_field","spellicons/arc_warden_spark_wraith","spellicons/arc_warden_runic_infusion","spellicons/arc_warden_tempest_double"}},{"Axe","axe","A","42%",{"Aghanim's Scepter 66%","Ristul's Devotion 39%","Shiva's Guard 37%","Assault Cuirass 36%","Sabatons of Mordiggian 36%","Crimson Guard 27%","Giant's Ring 21%","Havoc Hammer 15%","Treads of Ermacor 14%"},{"Largo 49%","Legion Commander 48%","Timbersaw 46%","Marci 45%"},{"Counter Helix, затем Battle Hunger, затем Berserker's Call","Counter Helix, затем Berserker's Call, затем Battle Hunger","Battle Hunger, затем Counter Helix, затем Berserker's Call"},{"Counter Helix   1, 3, 5, 7","Battle Hunger   2, 4, 8, 9","Berserker's Call   10, 11, 13, 14","Culling Blade   6, 12, 15"},{"Доп. броня   Berserker's Call  15 → 35","Лечение в секунду   Battle Hunger  24 → 39","Урон   Counter Helix  160 → 290","Урон   Culling Blade  350 → 670"},"heroes/npc_dota_hero_axe",{"items/ultimate_scepter","items/ristuls_devotion","items/shivas_guard","items/assault","items/berserkers_sabatons","items/crimson_guard","items/dark_carnival_game_mode/dc_giants_ring","items/havoc_hammer","items/treads_of_ermacor"},{{"spellicons/axe_counter_helix","spellicons/axe_battle_hunger","spellicons/axe_berserkers_call"},{"spellicons/axe_counter_helix","spellicons/axe_berserkers_call","spellicons/axe_battle_hunger"},{"spellicons/axe_battle_hunger","spellicons/axe_counter_helix","spellicons/axe_berserkers_call"}},{"spellicons/axe_counter_helix","spellicons/axe_battle_hunger","spellicons/axe_berserkers_call","spellicons/axe_culling_blade"},{"spellicons/axe_berserkers_call","spellicons/axe_battle_hunger","spellicons/axe_counter_helix","spellicons/axe_culling_blade"}},{"Bex & Bogg","bex","C","33%",{"Aghanim's Scepter 54%","Octarine Core 43%","Ristul's Devotion 27%","Shiva's Guard 26%","Wind Waker 22%","Bloodstone 21%","Boots of Bearing 20%","Spell Prism 19%","Trident 19%"},{"Legion Commander 40%","Windranger 36%","Timbersaw 36%","Dark Seer 35%"},{"Shriek of Shuggoth, затем Cosmic Horrors, затем Eldritch Grasp","Cosmic Horrors, затем Shriek of Shuggoth, затем Eldritch Grasp","Cosmic Horrors, затем Eldritch Grasp, затем Shriek of Shuggoth"},{"Shriek of Shuggoth   1, 3, 5, 7","Cosmic Horrors   2, 4, 8, 9","Eldritch Grasp   10, 11, 13, 14","The Howling Mass   6, 12, 15"},{"Урон от попадания   Cosmic Horrors  125 → 325","Урон от притягивания   Eldritch Grasp  150 → 400","Урон за волну   Shriek of Shuggoth  40 → 70","Длительность замедления   Tendril from Beyond  0,25 → 0,75","Радиус урона   The Howling Mass  250 → 375","Магический урон от атак жертвы   Mouth of Madness  20 → 70"},"heroes/npc_dota_hero_bex",{"items/ultimate_scepter","items/octarine_core","items/ristuls_devotion","items/shivas_guard","items/wind_waker","items/bloodstone","items/boots_of_bearing","items/dark_carnival_game_mode/dc_spell_prism","items/dark_carnival_game_mode/dc_trident"},{{"spellicons/bex_shriek","spellicons/bex_cosmic_horrors","spellicons/bex_eldritch_grasp"},{"spellicons/bex_cosmic_horrors","spellicons/bex_shriek","spellicons/bex_eldritch_grasp"},{"spellicons/bex_cosmic_horrors","spellicons/bex_eldritch_grasp","spellicons/bex_shriek"}},{"spellicons/bex_shriek","spellicons/bex_cosmic_horrors","spellicons/bex_eldritch_grasp","spellicons/bex_howling_mass"},{"spellicons/bex_cosmic_horrors","spellicons/bex_eldritch_grasp","spellicons/bex_shriek","spellicons/bex_tendril","spellicons/bex_howling_mass","spellicons/bex_madness"}},{"Crystal Maiden","crystal_maiden","A","41%",{"Aghanim's Scepter 74%","Octarine Core 46%","Kaya and Sange 28%","Shiva's Guard 28%","Guardian Greaves 22%","Wind Waker 21%","Boots of Bearing 34%","Spell Prism 21%","Wand of the Brine 18%"},{"Largo 50%","Legion Commander 47%","Venomancer 46%","Marci 46%"},{"Crystal Nova, затем Arcane Aura, затем Frostbite","Crystal Nova, затем Frostbite, затем Arcane Aura","Arcane Aura, затем Crystal Nova, затем Frostbite"},{"Crystal Nova   1, 3, 5, 7","Arcane Aura   2, 8, 9, 10","Frostbite   4, 11, 13, 14","Freezing Field   6, 12, 15"},{"Урон   Crystal Nova  260 → 510","Длительность   Frostbite  3 → 5,5","Доп. восстановление маны   Arcane Aura  2,5 → 4,25","Урон от взрыва   Freezing Field  225 → 375"},"heroes/npc_dota_hero_crystal_maiden",{"items/ultimate_scepter","items/octarine_core","items/kaya_and_sange","items/shivas_guard","items/guardian_greaves","items/wind_waker","items/boots_of_bearing","items/dark_carnival_game_mode/dc_spell_prism","items/wand_of_the_brine"},{{"spellicons/crystal_maiden_crystal_nova","spellicons/crystal_maiden_brilliance_aura","spellicons/crystal_maiden_frostbite"},{"spellicons/crystal_maiden_crystal_nova","spellicons/crystal_maiden_frostbite","spellicons/crystal_maiden_brilliance_aura"},{"spellicons/crystal_maiden_brilliance_aura","spellicons/crystal_maiden_crystal_nova","spellicons/crystal_maiden_frostbite"}},{"spellicons/crystal_maiden_crystal_nova","spellicons/crystal_maiden_brilliance_aura","spellicons/crystal_maiden_frostbite","spellicons/crystal_maiden_freezing_field"},{"spellicons/crystal_maiden_crystal_nova","spellicons/crystal_maiden_frostbite","spellicons/crystal_maiden_brilliance_aura","spellicons/crystal_maiden_freezing_field"}},{"Dark Seer","dark_seer","S+","47%",{"Aghanim's Scepter 57%","Shiva's Guard 42%","Ristul's Devotion 41%","Octarine Core 38%","Kaya and Sange 30%","Guardian Greaves 30%","Boots of Bearing 24%","Spell Prism 16%","Giant's Ring 13%"},{"Largo 54%","Legion Commander 52%","Marci 51%","Venomancer 50%"},{"Ion Shell, затем Vacuum, затем Surge","Ion Shell, затем Surge, затем Vacuum","Vacuum, затем Ion Shell, затем Surge"},{"Ion Shell   1, 3, 5, 7","Vacuum   2, 4, 8, 9","Surge   10, 11, 13, 14","Wall of Replica   6, 12, 15"},{"Урон   Vacuum  340 → 615","Урон в секунду   Ion Shell  80 → 140","Длительность   Surge  6 → 8,5","Макс. длительность оглушения   Normal Punch  1,25 → 2,5","Урон   Wall of Replica  55 → 130"},"heroes/npc_dota_hero_dark_seer",{"items/ultimate_scepter","items/shivas_guard","items/ristuls_devotion","items/octarine_core","items/kaya_and_sange","items/guardian_greaves","items/boots_of_bearing","items/dark_carnival_game_mode/dc_spell_prism","items/dark_carnival_game_mode/dc_giants_ring"},{{"spellicons/dark_seer_ion_shell","spellicons/dark_seer_vacuum","spellicons/dark_seer_surge"},{"spellicons/dark_seer_ion_shell","spellicons/dark_seer_surge","spellicons/dark_seer_vacuum"},{"spellicons/dark_seer_vacuum","spellicons/dark_seer_ion_shell","spellicons/dark_seer_surge"}},{"spellicons/dark_seer_ion_shell","spellicons/dark_seer_vacuum","spellicons/dark_seer_surge","spellicons/dark_seer_wall_of_replica"},{"spellicons/dark_seer_vacuum","spellicons/dark_seer_ion_shell","spellicons/dark_seer_surge","spellicons/dark_seer_normal_punch","spellicons/dark_seer_wall_of_replica"}},{"Dawnbreaker","dawnbreaker","C","35%",{"Daedalus 46%","Sabatons of Mordiggian 39%","Ristul's Devotion 38%","Assault Cuirass 33%","Aghanim's Scepter 29%","Echo Sabre 26%","Treads of Ermacor 23%","Watcher's Gaze 22%","Arcanist's Armor 13%"},{"Legion Commander 43%","Windranger 38%","Snapfire 35%","Kunkka 34%"},{"Starbreaker, затем Luminosity, затем Celestial Hammer","Luminosity, затем Starbreaker, затем Celestial Hammer","Celestial Hammer, затем Starbreaker, затем Luminosity"},{"Starbreaker   1, 3, 5, 7","Luminosity   2, 4, 8, 9","Celestial Hammer   10, 11, 13, 14","Solar Guardian   6, 12, 15"},{"Доп. урон от взмахов и удара   Starbreaker  65 → 165","Лечение от капитанов   Luminosity  25% → 41%","Урон молота   Celestial Hammer  140 → 310","Урон за пульсацию   Solar Guardian  70 → 130"},"heroes/npc_dota_hero_dawnbreaker",{"items/greater_crit","items/berserkers_sabatons","items/ristuls_devotion","items/assault","items/ultimate_scepter","items/echo_sabre","items/treads_of_ermacor","items/watchers_gaze","items/force_field"},{{"spellicons/dawnbreaker_fire_wreath","spellicons/dawnbreaker_luminosity","spellicons/dawnbreaker_celestial_hammer"},{"spellicons/dawnbreaker_luminosity","spellicons/dawnbreaker_fire_wreath","spellicons/dawnbreaker_celestial_hammer"},{"spellicons/dawnbreaker_celestial_hammer","spellicons/dawnbreaker_fire_wreath","spellicons/dawnbreaker_luminosity"}},{"spellicons/dawnbreaker_fire_wreath","spellicons/dawnbreaker_luminosity","spellicons/dawnbreaker_celestial_hammer","spellicons/dawnbreaker_solar_guardian"},{"spellicons/dawnbreaker_fire_wreath","spellicons/dawnbreaker_luminosity","spellicons/dawnbreaker_celestial_hammer","spellicons/dawnbreaker_solar_guardian"}},{"Dazzle","dazzle","C","34%",{"Aghanim's Scepter 66%","Octarine Core 64%","Guardian Greaves 36%","Wind Waker 31%","Daedalus 18%","Power Treads 14%","Spell Prism 38%","Trident 24%","Trickster Cloak 17%"},{"Legion Commander 42%","Axe 34%","Kunkka 33%","Troll Warlord 33%"},{"Shadow Wave, затем Poison Touch, затем Shallow Grave","Shadow Wave, затем Shallow Grave, затем Poison Touch","Poison Touch, затем Shadow Wave, затем Shallow Grave"},{"Shadow Wave   1, 3, 5, 7","Poison Touch   2, 8, 9, 10","Shallow Grave   4, 11, 13, 14","Nothl Projection   6, 12, 15"},{"Урон в секунду   Poison Touch  52 → 92","Лечение/урон   Shadow Wave  175 → 325","Дальность применения   Nothl Projection  450 → 700","Усиление лечения за 10% отсутствующего здоровья   Shallow Grave  9% → 24%"},"heroes/npc_dota_hero_dazzle",{"items/ultimate_scepter","items/octarine_core","items/guardian_greaves","items/wind_waker","items/greater_crit","items/power_treads","items/dark_carnival_game_mode/dc_spell_prism","items/dark_carnival_game_mode/dc_trident","items/dark_carnival_game_mode/dc_trickster_cloak"},{{"spellicons/dazzle_shadow_wave","spellicons/dazzle_poison_touch","spellicons/dazzle_shallow_grave"},{"spellicons/dazzle_shadow_wave","spellicons/dazzle_shallow_grave","spellicons/dazzle_poison_touch"},{"spellicons/dazzle_poison_touch","spellicons/dazzle_shadow_wave","spellicons/dazzle_shallow_grave"}},{"spellicons/dazzle_shadow_wave","spellicons/dazzle_poison_touch","spellicons/dazzle_shallow_grave","spellicons/dazzle_nothl_projection"},{"spellicons/dazzle_poison_touch","spellicons/dazzle_shadow_wave","spellicons/dazzle_nothl_projection","spellicons/dazzle_shallow_grave"}},{"Gyrocopter","gyrocopter","S","44%",{"Daedalus 58%","Satanic 50%","Hydra's Breath 49%","Aghanim's Scepter 45%","Butterfly 38%","Power Treads 35%","Treads of Ermacor 13%","Ballista 10%","Slippers of the Abyss 7%"},{"Largo 52%","Legion Commander 51%","Marci 48%","Dark Seer 48%"},{"Flak Cannon, затем Rocket Barrage, затем Homing Missile","Rocket Barrage, затем Flak Cannon, затем Homing Missile","Flak Cannon, затем Homing Missile, затем Rocket Barrage"},{"Flak Cannon   1, 3, 5, 7","Rocket Barrage   2, 4, 8, 9","Homing Missile   10, 11, 13, 14","Call Down   6, 12, 15"},{"Ракет в секунду   Rocket Barrage  10 → 17","Урон   Homing Missile  360 → 610","Число доп. целей   Flak Cannon  7 → 12","Число турелей   Side Gunner  1 → 2","Доп. скорость за героя   Afterburner  1 → 5","Число ударов   Call Down  3 → 7"},"heroes/npc_dota_hero_gyrocopter",{"items/greater_crit","items/satanic","items/hydras_breath","items/ultimate_scepter","items/butterfly","items/power_treads","items/treads_of_ermacor","items/ballista","items/slippers_of_the_abyss"},{{"spellicons/gyrocopter_flak_cannon","spellicons/gyrocopter_rocket_barrage","spellicons/gyrocopter_homing_missile"},{"spellicons/gyrocopter_rocket_barrage","spellicons/gyrocopter_flak_cannon","spellicons/gyrocopter_homing_missile"},{"spellicons/gyrocopter_flak_cannon","spellicons/gyrocopter_homing_missile","spellicons/gyrocopter_rocket_barrage"}},{"spellicons/gyrocopter_flak_cannon","spellicons/gyrocopter_rocket_barrage","spellicons/gyrocopter_homing_missile","spellicons/gyrocopter_call_down"},{"spellicons/gyrocopter_rocket_barrage","spellicons/gyrocopter_homing_missile","spellicons/gyrocopter_flak_cannon","spellicons/gyrocopter_side_gunner_spawn_ability","spellicons/gyrocopter_afterburner","spellicons/gyrocopter_call_down"}},{"Hoodwink","hoodwink","S","45%",{"Daedalus 73%","Hydra's Breath 59%","Mjollnir 57%","Power Treads 43%","Butterfly 38%","Desolator 21%","Watcher's Gaze 33%","Treads of Ermacor 25%","Ballista 15%"},{"Largo 52%","Legion Commander 52%","Marci 50%","Dark Seer 50%"},{"Acorn Shot, затем Bushwhack, затем Scurry","Acorn Shot, затем Scurry, затем Bushwhack","Bushwhack, затем Acorn Shot, затем Scurry"},{"Acorn Shot   1, 3, 5, 7","Bushwhack   2, 4, 8, 9","Scurry   10, 11, 13, 14","Sharpshooter   6, 12, 15"},{"Базовый урон   Acorn Shot  180 → 330","Суммарный урон   Bushwhack  360 → 680","Длительность   Scurry  5 → 8","Урон от Sharpshooter   Decoy  60% → 104%","Урон   Hunter's Boomerang  200 → 450","Макс. урон   Sharpshooter  1200 → 2300"},"heroes/npc_dota_hero_hoodwink",{"items/greater_crit","items/hydras_breath","items/mjollnir","items/power_treads","items/butterfly","items/desolator","items/watchers_gaze","items/treads_of_ermacor","items/ballista"},{{"spellicons/hoodwink_acorn_shot","spellicons/hoodwink_bushwhack","spellicons/hoodwink_scurry"},{"spellicons/hoodwink_acorn_shot","spellicons/hoodwink_scurry","spellicons/hoodwink_bushwhack"},{"spellicons/hoodwink_bushwhack","spellicons/hoodwink_acorn_shot","spellicons/hoodwink_scurry"}},{"spellicons/hoodwink_acorn_shot","spellicons/hoodwink_bushwhack","spellicons/hoodwink_scurry","spellicons/hoodwink_sharpshooter"},{"spellicons/hoodwink_acorn_shot","spellicons/hoodwink_bushwhack","spellicons/hoodwink_scurry","spellicons/hoodwink_decoy","spellicons/hoodwink_hunters_boomerang","spellicons/hoodwink_sharpshooter"}},{"Invoker","invoker","C","30%",{"Octarine Core 56%","Aghanim's Scepter 52%","Wind Waker 27%","Power Treads 26%","Shiva's Guard 19%","Guardian Greaves 14%","Trident 31%","Spell Prism 29%","Treads of Ermacor 19%"},{"Legion Commander 36%","Timbersaw 32%","Windranger 32%","Snapfire 30%"},{"Exort, затем Wex, затем Quas","Exort, затем Quas, затем Wex","Wex, затем Exort, затем Quas"},{},{"Урон от заморозки (Quas)   Cold Snap  92 → 132","Базовый урон   Tornado  50 → 370","Мана за крипа   E.M.P.  5 → 10","Урон от касания (Exort)   Chaos Meteor  215 → 465","Радиус   Sun Strike  175 → 255","Скорость владельца (Wex)   Ghost Walk  20% → 40%","Длительность   Alacrity  9 → 13","Здоровье (Quas)   Forge Spirit  1100 → 1600","Урон в секунду (Exort)   Ice Wall  78 → 128","Урон (Exort)   Deafening Blast  390 → 640"},"heroes/npc_dota_hero_invoker",{"items/octarine_core","items/ultimate_scepter","items/wind_waker","items/power_treads","items/shivas_guard","items/guardian_greaves","items/dark_carnival_game_mode/dc_trident","items/dark_carnival_game_mode/dc_spell_prism","items/treads_of_ermacor"},{{"spellicons/invoker_exort","spellicons/invoker_wex","spellicons/invoker_quas"},{"spellicons/invoker_exort","spellicons/invoker_quas","spellicons/invoker_wex"},{"spellicons/invoker_wex","spellicons/invoker_exort","spellicons/invoker_quas"}},{},{"spellicons/invoker_cold_snap","spellicons/invoker_tornado","spellicons/invoker_emp","spellicons/invoker_chaos_meteor","spellicons/invoker_sun_strike","spellicons/invoker_ghost_walk","spellicons/invoker_alacrity","spellicons/invoker_forge_spirit","spellicons/invoker_ice_wall","spellicons/invoker_deafening_blast"}},{"Keeper of the Light","keeper_of_the_light","B","37%",{"Octarine Core 55%","Aghanim's Scepter 43%","Wind Waker 40%","Ristul's Devotion 28%","Guardian Greaves 17%","Eul's Scepter of Divinity 12%","Boots of Bearing 33%","Spell Prism 32%","Trident 23%"},{"Legion Commander 44%","Gyrocopter 36%","Sniper 33%"},{"Illuminate, затем Chakra Magic, затем Blinding Light","Chakra Magic, затем Illuminate, затем Blinding Light","Illuminate, затем Blinding Light, затем Chakra Magic"},{"Illuminate   1, 3, 5, 7","Chakra Magic   2, 4, 8, 9","Blinding Light   10, 11, 13, 14","Spirit Form   6, 12, 15"},{"Макс. урон   Illuminate  500 → 900"},"heroes/npc_dota_hero_keeper_of_the_light",{"items/octarine_core","items/ultimate_scepter","items/wind_waker","items/ristuls_devotion","items/guardian_greaves","items/cyclone","items/boots_of_bearing","items/dark_carnival_game_mode/dc_spell_prism","items/dark_carnival_game_mode/dc_trident"},{{"spellicons/keeper_of_the_light_illuminate","spellicons/keeper_of_the_light_chakra_magic","spellicons/keeper_of_the_light_blinding_light"},{"spellicons/keeper_of_the_light_chakra_magic","spellicons/keeper_of_the_light_illuminate","spellicons/keeper_of_the_light_blinding_light"},{"spellicons/keeper_of_the_light_illuminate","spellicons/keeper_of_the_light_blinding_light","spellicons/keeper_of_the_light_chakra_magic"}},{"spellicons/keeper_of_the_light_illuminate","spellicons/keeper_of_the_light_chakra_magic","spellicons/keeper_of_the_light_blinding_light","spellicons/keeper_of_the_light_spirit_form"},{"spellicons/keeper_of_the_light_illuminate"}},{"Kez","kez","S","42%",{"Daedalus 72%","Satanic 47%","Aghanim's Scepter 38%","Butterfly 36%","Power Treads 33%","Desolator 22%","Watcher's Gaze 34%","Trident 27%","Treads of Ermacor 23%"},{"Legion Commander 50%","Dark Seer 46%","Timbersaw 45%","Venomancer 45%"},{"Echo Slash, затем Kazurai Katana, затем Grappling Claw","Echo Slash, затем Grappling Claw, затем Kazurai Katana","Kazurai Katana, затем Echo Slash, затем Grappling Claw"},{"Echo Slash   1, 3, 5, 7","Kazurai Katana   2, 4, 8, 9","Grappling Claw   10, 11, 13, 14","Raptor Dance   6, 12, 15"},{"Число выпадов   Echo Slash  2 → 4","Скорость притягивания   Grappling Claw  1800 → 3400","Урон в секунду   Kazurai Katana  12% → 18%","Число ударов   Raptor Dance  4 → 8","Урон повторных атак   Falcon Rush  45% → 60%","Число отскоков   Talon Toss  4 → 8","Шанс критической атаки   Shodo Sai  25% → 34%","Доп. скорость передвижения   Raven's Veil  35% → 60%"},"heroes/npc_dota_hero_kez",{"items/greater_crit","items/satanic","items/ultimate_scepter","items/butterfly","items/power_treads","items/desolator","items/watchers_gaze","items/dark_carnival_game_mode/dc_trident","items/treads_of_ermacor"},{{"spellicons/kez_echo_slash","spellicons/kez_kazurai_katana","spellicons/kez_grappling_claw"},{"spellicons/kez_echo_slash","spellicons/kez_grappling_claw","spellicons/kez_kazurai_katana"},{"spellicons/kez_kazurai_katana","spellicons/kez_echo_slash","spellicons/kez_grappling_claw"}},{"spellicons/kez_echo_slash","spellicons/kez_kazurai_katana","spellicons/kez_grappling_claw","spellicons/kez_raptor_dance"},{"spellicons/kez_echo_slash","spellicons/kez_grappling_claw","spellicons/kez_kazurai_katana","spellicons/kez_raptor_dance","spellicons/kez_falcon_rush","spellicons/kez_talon_toss","spellicons/kez_shodo_sai","spellicons/kez_ravens_veil"}},{"Kunkka","kunkka","S","44%",{"Aghanim's Scepter 64%","Daedalus 42%","Octarine Core 41%","Ristul's Devotion 37%","Sabatons of Mordiggian 34%","Shiva's Guard 28%","Spell Prism 17%","Watcher's Gaze 11%","Giant's Ring 11%"},{"Largo 52%","Legion Commander 50%","Marci 49%","Dark Seer 47%"},{"Tidebringer, затем Torrent, затем X Marks the Spot","Torrent, затем Tidebringer, затем X Marks the Spot","Tidebringer, затем X Marks the Spot, затем Torrent"},{"Tidebringer   1, 3, 5, 7","Torrent   2, 4, 8, 9","X Marks the Spot   10, 11, 13, 14","Ghostship   6, 12, 15"},{"Урон   Torrent  320 → 570","Урон от возвращения   X Marks the Spot  375 → 695","Дополнительный урон   Tidebringer  140 → 270","Откладываемый урон   Admiral's Rum  18% → 27%","Урон   Tidal Wave  180 → 430","Длительность оглушения   Ghostship  1,2 → 3,7"},"heroes/npc_dota_hero_kunkka",{"items/ultimate_scepter","items/greater_crit","items/octarine_core","items/ristuls_devotion","items/berserkers_sabatons","items/shivas_guard","items/dark_carnival_game_mode/dc_spell_prism","items/watchers_gaze","items/dark_carnival_game_mode/dc_giants_ring"},{{"spellicons/kunkka_tidebringer","spellicons/kunkka_torrent","spellicons/kunkka_x_marks_the_spot"},{"spellicons/kunkka_torrent","spellicons/kunkka_tidebringer","spellicons/kunkka_x_marks_the_spot"},{"spellicons/kunkka_tidebringer","spellicons/kunkka_x_marks_the_spot","spellicons/kunkka_torrent"}},{"spellicons/kunkka_tidebringer","spellicons/kunkka_torrent","spellicons/kunkka_x_marks_the_spot","spellicons/kunkka_ghostship"},{"spellicons/kunkka_torrent","spellicons/kunkka_x_marks_the_spot","spellicons/kunkka_tidebringer","spellicons/kunkka_admirals_rum","spellicons/kunkka_tidal_wave","spellicons/kunkka_ghostship"}},{"Largo","largo","S+","49%",{"Aghanim's Scepter 81%","Kaya and Sange 58%","Guardian Greaves 48%","Ristul's Devotion 47%","Shiva's Guard 33%","Bloodstone 30%","Boots of Bearing 18%","Giant's Ring 11%","Wand of the Brine 11%"},{"Timbersaw 56%","Legion Commander 55%","Dark Seer 54%","Hoodwink 52%"},{"Frogstomp, затем Croak of Genius, затем Catchy Lick","Croak of Genius, затем Frogstomp, затем Catchy Lick","Frogstomp, затем Catchy Lick, затем Croak of Genius"},{"Frogstomp   1, 3, 5, 7","Croak of Genius   2, 4, 8, 9","Catchy Lick   10, 11, 13, 14","Amphibian Rhapsody   6, 12, 15"},{"Урон   Catchy Lick  340 → 660","Число притопов   Frogstomp  7 → 10","Уменьшение расхода маны   Croak of Genius  15% → 22%"},"heroes/npc_dota_hero_largo",{"items/ultimate_scepter","items/kaya_and_sange","items/guardian_greaves","items/ristuls_devotion","items/shivas_guard","items/bloodstone","items/boots_of_bearing","items/dark_carnival_game_mode/dc_giants_ring","items/wand_of_the_brine"},{{"spellicons/largo_frogstomp","spellicons/largo_croak_of_genius","spellicons/largo_catchy_lick"},{"spellicons/largo_croak_of_genius","spellicons/largo_frogstomp","spellicons/largo_catchy_lick"},{"spellicons/largo_frogstomp","spellicons/largo_catchy_lick","spellicons/largo_croak_of_genius"}},{"spellicons/largo_frogstomp","spellicons/largo_croak_of_genius","spellicons/largo_catchy_lick","spellicons/largo_amphibian_rhapsody"},{"spellicons/largo_catchy_lick","spellicons/largo_frogstomp","spellicons/largo_croak_of_genius"}},{"Legion Commander","legion_commander","S+","48%",{"Daedalus 52%","Assault Cuirass 47%","Sabatons of Mordiggian 41%","Ristul's Devotion 38%","Satanic 32%","Aghanim's Scepter 29%","Watcher's Gaze 21%","Treads of Ermacor 12%","Giant's Ring 10%"},{"Largo 55%","Marci 54%","Mirana 53%","Hoodwink 52%"},{"Overwhelming Odds, затем Moment of Courage, затем Press The Attack","Moment of Courage, затем Overwhelming Odds, затем Press The Attack","Overwhelming Odds, затем Press The Attack, затем Moment of Courage"},{"Overwhelming Odds   1, 3, 5, 7","Moment of Courage   2, 4, 8, 9","Press The Attack   10, 11, 13, 14","Gladiators, Unite!   6, 12, 15"},{"Доп. скорость атаки   Overwhelming Odds  125 → 225","Доля урона от атаки   Moment of Courage  100% → 150%","Доп. скорость передвижения   Press The Attack  22% → 34%","Доп. урон за убитого крипа   Gladiators, Unite!  1 → 2"},"heroes/npc_dota_hero_legion_commander",{"items/greater_crit","items/assault","items/berserkers_sabatons","items/ristuls_devotion","items/satanic","items/ultimate_scepter","items/watchers_gaze","items/treads_of_ermacor","items/dark_carnival_game_mode/dc_giants_ring"},{{"spellicons/legion_commander_overwhelming_odds","spellicons/legion_commander_moment_of_courage","spellicons/legion_commander_press_the_attack"},{"spellicons/legion_commander_moment_of_courage","spellicons/legion_commander_overwhelming_odds","spellicons/legion_commander_press_the_attack"},{"spellicons/legion_commander_overwhelming_odds","spellicons/legion_commander_press_the_attack","spellicons/legion_commander_moment_of_courage"}},{"spellicons/legion_commander_overwhelming_odds","spellicons/legion_commander_moment_of_courage","spellicons/legion_commander_press_the_attack","spellicons/legion_commander_gladiators_unite"},{"spellicons/legion_commander_overwhelming_odds","spellicons/legion_commander_moment_of_courage","spellicons/legion_commander_press_the_attack","spellicons/legion_commander_gladiators_unite"}},{"Lina","lina","S","42%",{"Daedalus 47%","Hydra's Breath 43%","Mjollnir 38%","Satanic 34%","Aghanim's Scepter 32%","Power Treads 31%","Treads of Ermacor 11%","Spell Prism 10%","Ballista 8%"},{"Largo 50%","Legion Commander 48%","Dark Seer 47%","Marci 46%"},{"Dragon Slave, затем Fiery Soul, затем Light Strike Array","Dragon Slave, затем Light Strike Array, затем Fiery Soul","Fiery Soul, затем Dragon Slave, затем Light Strike Array"},{"Dragon Slave   1, 3, 5, 7","Fiery Soul   2, 4, 8, 9","Light Strike Array   10, 11, 13, 14","Laguna Blade   6, 12, 15"},{"Урон   Dragon Slave  245 → 565","Урон   Light Strike Array  215 → 465","Макс. эффектов   Fiery Soul  7 → 11","Длительность   Flame Cloak  8 → 11","Урон   Laguna Blade  750 → 1125"},"heroes/npc_dota_hero_lina",{"items/greater_crit","items/hydras_breath","items/mjollnir","items/satanic","items/ultimate_scepter","items/power_treads","items/treads_of_ermacor","items/dark_carnival_game_mode/dc_spell_prism","items/ballista"},{{"spellicons/lina_dragon_slave","spellicons/lina_fiery_soul","spellicons/lina_light_strike_array"},{"spellicons/lina_dragon_slave","spellicons/lina_light_strike_array","spellicons/lina_fiery_soul"},{"spellicons/lina_fiery_soul","spellicons/lina_dragon_slave","spellicons/lina_light_strike_array"}},{"spellicons/lina_dragon_slave","spellicons/lina_fiery_soul","spellicons/lina_light_strike_array","spellicons/lina_laguna_blade"},{"spellicons/lina_dragon_slave","spellicons/lina_light_strike_array","spellicons/lina_fiery_soul","spellicons/lina_flame_cloak","spellicons/lina_laguna_blade"}},{"Marci","marci","S+","47%",{"Daedalus 75%","Aghanim's Scepter 64%","Sabatons of Mordiggian 40%","Satanic 40%","Sange and Yasha 28%","Ristul's Devotion 27%","Treads of Ermacor 18%","Penta-Edged Sword 11%","Paladin Sword 10%"},{"Legion Commander 54%","Dark Seer 51%","Hoodwink 50%","Timbersaw 50%"},{"Bodyguard, затем Rebound, затем Dispose","Rebound, затем Bodyguard, затем Dispose","Bodyguard, затем Dispose, затем Rebound"},{"Bodyguard   1, 3, 5, 7","Rebound   2, 4, 8, 9","Dispose   10, 11, 13, 14","Unleash   6, 12, 15"},{"Урон   Dispose  400 → 720","Вампиризм   Bodyguard  30% → 48%","Урон по области   Rebound  300 → 620","Урон   Special Delivery  100 → 350","Урон от пульсации   Unleash  150 → 275"},"heroes/npc_dota_hero_marci",{"items/greater_crit","items/ultimate_scepter","items/berserkers_sabatons","items/satanic","items/sange_and_yasha","items/ristuls_devotion","items/treads_of_ermacor","items/penta_edged_sword","items/dark_carnival_game_mode/dc_paladin_sword"},{{"spellicons/marci_bodyguard","spellicons/marci_companion_run","spellicons/marci_grapple"},{"spellicons/marci_companion_run","spellicons/marci_bodyguard","spellicons/marci_grapple"},{"spellicons/marci_bodyguard","spellicons/marci_grapple","spellicons/marci_companion_run"}},{"spellicons/marci_bodyguard","spellicons/marci_companion_run","spellicons/marci_grapple","spellicons/marci_unleash"},{"spellicons/marci_grapple","spellicons/marci_bodyguard","spellicons/marci_companion_run","spellicons/marci_special_delivery","spellicons/marci_unleash"}},{"Mars","mars","C","34%",{"Aghanim's Scepter 74%","Ristul's Devotion 56%","Sabatons of Mordiggian 34%","Assault Cuirass 23%","Wind Waker 19%","Phase Boots 18%","Spell Prism 35%","Arcanist's Armor 21%","Treads of Ermacor 20%"},{"Legion Commander 42%","Timbersaw 37%","Windranger 37%","Dark Seer 34%"},{"God's Rebuke, затем Spear of Mars, затем Bulwark","Spear of Mars, затем God's Rebuke, затем Bulwark","God's Rebuke, затем Bulwark, затем Spear of Mars"},{"God's Rebuke   1, 3, 5, 7","Spear of Mars   2, 4, 8, 9","Bulwark   10, 11, 13, 14","Arena of Blood   6, 12, 15"},{"Максимум целей-капитанов   Spear of Mars  2 → 4","Доп. урон капитанам и боссам   God's Rebuke  200 → 325","Доп. броня   Bulwark  4 → 13","Усиление за крипа   Dauntless  1% → 3%","Урон от копий   Arena of Blood  260 → 460"},"heroes/npc_dota_hero_mars",{"items/ultimate_scepter","items/ristuls_devotion","items/berserkers_sabatons","items/assault","items/wind_waker","items/phase_boots","items/dark_carnival_game_mode/dc_spell_prism","items/force_field","items/treads_of_ermacor"},{{"spellicons/mars_gods_rebuke","spellicons/mars_spear","spellicons/mars_bulwark"},{"spellicons/mars_spear","spellicons/mars_gods_rebuke","spellicons/mars_bulwark"},{"spellicons/mars_gods_rebuke","spellicons/mars_bulwark","spellicons/mars_spear"}},{"spellicons/mars_gods_rebuke","spellicons/mars_spear","spellicons/mars_bulwark","spellicons/mars_arena_of_blood"},{"spellicons/mars_spear","spellicons/mars_gods_rebuke","spellicons/mars_bulwark","spellicons/mars_dauntless","spellicons/mars_arena_of_blood"}},{"Mirana","mirana","S","45%",{"Daedalus 53%","Hydra's Breath 48%","Mjollnir 37%","Aghanim's Scepter 33%","Satanic 30%","Power Treads 28%","Trident 25%","Treads of Ermacor 24%","Ballista 17%"},{"Legion Commander 53%","Dark Seer 50%","Hoodwink 49%","Venomancer 47%"},{"Starstorm, затем Leap, затем Sacred Arrow","Starstorm, затем Sacred Arrow, затем Leap","Sacred Arrow, затем Starstorm, затем Leap"},{"Starstorm   1, 3, 5, 7","Leap   2, 4, 8, 9","Sacred Arrow   10, 11, 13, 14","Solar Flare   6, 12, 15"},{"Урон   Starstorm  300 → 620","Макс. дополнительный урон   Sacred Arrow  180 → 500","Доп. урон   Celestial Quiver  20 → 50","Макс. зарядов   Leap  2 → 4","Макс. скорость атаки   Solar Flare  150 → 200"},"heroes/npc_dota_hero_mirana",{"items/greater_crit","items/hydras_breath","items/mjollnir","items/ultimate_scepter","items/satanic","items/power_treads","items/dark_carnival_game_mode/dc_trident","items/treads_of_ermacor","items/ballista"},{{"spellicons/mirana_starfall","spellicons/mirana_leap","spellicons/mirana_arrow"},{"spellicons/mirana_starfall","spellicons/mirana_arrow","spellicons/mirana_leap"},{"spellicons/mirana_arrow","spellicons/mirana_starfall","spellicons/mirana_leap"}},{"spellicons/mirana_starfall","spellicons/mirana_leap","spellicons/mirana_arrow","spellicons/mirana_solar_flare"},{"spellicons/mirana_starfall","spellicons/mirana_arrow","spellicons/mirana_celestial_quiver","spellicons/mirana_leap","spellicons/mirana_solar_flare"}},{"Muerta","muerta","A","42%",{"Daedalus 84%","Hydra's Breath 72%","Mjollnir 71%","Power Treads 40%","Parasma 33%","Yasha and Kaya 15%","Ballista 28%","Slippers of the Abyss 21%","Treads of Ermacor 19%"},{"Largo 50%","Legion Commander 49%","Dark Seer 49%","Marci 46%"},{"Gunslinger, затем Dead Shot, затем The Calling","Dead Shot, затем Gunslinger, затем The Calling","Gunslinger, затем The Calling, затем Dead Shot"},{"Gunslinger   1, 3, 5, 7","Dead Shot   2, 4, 8, 9","The Calling   10, 11, 13, 14","Pierce the Veil   6, 12, 15"},{"Радиус   Dead Shot  115 → 215","Урон   Spectral Blast  150 → 400","Число призраков   The Calling  4 → 7","Доп. базовый урон   Pierce the Veil  60% → 75%"},"heroes/npc_dota_hero_muerta",{"items/greater_crit","items/hydras_breath","items/mjollnir","items/power_treads","items/devastator","items/yasha_and_kaya","items/ballista","items/slippers_of_the_abyss","items/treads_of_ermacor"},{{"spellicons/muerta_gunslinger","spellicons/muerta_dead_shot","spellicons/muerta_the_calling"},{"spellicons/muerta_dead_shot","spellicons/muerta_gunslinger","spellicons/muerta_the_calling"},{"spellicons/muerta_gunslinger","spellicons/muerta_the_calling","spellicons/muerta_dead_shot"}},{"spellicons/muerta_gunslinger","spellicons/muerta_dead_shot","spellicons/muerta_the_calling","spellicons/muerta_pierce_the_veil"},{"spellicons/muerta_dead_shot","spellicons/muerta_spectral_slug","spellicons/muerta_the_calling","spellicons/muerta_pierce_the_veil"}},{"Oracle","oracle","A","41%",{"Octarine Core 63%","Guardian Greaves 42%","Wind Waker 40%","Aghanim's Scepter 38%","Aether Lens 14%","Eul's Scepter of Divinity 12%","Spell Prism 39%","Trickster Cloak 23%","Boots of Bearing 20%"},{"Sniper 38%"},{"Purifying Flames, затем Fate's Edict, затем Fortune's End","Fortune's End, затем Purifying Flames, затем Fate's Edict","Purifying Flames, затем Fortune's End, затем Fate's Edict"},{"Purifying Flames   2, 3, 5, 7","Fate's Edict   4, 8, 9, 10","Fortune's End   1, 11, 13, 14","False Promise   6, 12, 15"},{"Мин. длительность оцепенения   Fortune's End  0,75 → 2","Длительность   Fate's Edict  4,5 → 6,5","Урон   Purifying Flames  360 → 680","Урон/лечение в секунду   Rain of Destiny  30 → 50","Увеличение лечения   False Promise  100% → 150%"},"heroes/npc_dota_hero_oracle",{"items/octarine_core","items/guardian_greaves","items/wind_waker","items/ultimate_scepter","items/aether_lens","items/cyclone","items/dark_carnival_game_mode/dc_spell_prism","items/dark_carnival_game_mode/dc_trickster_cloak","items/boots_of_bearing"},{{"spellicons/oracle_purifying_flames","spellicons/oracle_fates_edict","spellicons/oracle_fortunes_end"},{"spellicons/oracle_fortunes_end","spellicons/oracle_purifying_flames","spellicons/oracle_fates_edict"},{"spellicons/oracle_purifying_flames","spellicons/oracle_fortunes_end","spellicons/oracle_fates_edict"}},{"spellicons/oracle_purifying_flames","spellicons/oracle_fates_edict","spellicons/oracle_fortunes_end","spellicons/oracle_false_promise"},{"spellicons/oracle_fortunes_end","spellicons/oracle_fates_edict","spellicons/oracle_purifying_flames","spellicons/oracle_rain_of_destiny","spellicons/oracle_false_promise"}},{"Snapfire","snapfire","A","40%",{"Daedalus 79%","Hydra's Breath 56%","Satanic 42%","Mjollnir 34%","Power Treads 31%","Desolator 23%","Watcher's Gaze 40%","Ballista 23%","Treads of Ermacor 21%"},{"Largo 47%","Legion Commander 47%","Marci 46%","Dark Seer 45%"},{"Lil' Shredder, затем Scatterblast, затем Firesnap Cookie","Scatterblast, затем Lil' Shredder, затем Firesnap Cookie","Scatterblast, затем Firesnap Cookie, затем Lil' Shredder"},{"Lil' Shredder   1, 3, 5, 7","Scatterblast   2, 4, 8, 9","Firesnap Cookie   10, 11, 13, 14","Mortimer Kisses   6, 12, 15"},{"Урон   Scatterblast  280 → 600","Урон от приземления   Firesnap Cookie  270 → 590","Базовый урон   Lil' Shredder  65 → 115","Урон в секунду от лужи   Mortimer Kisses  100 → 205"},"heroes/npc_dota_hero_snapfire",{"items/greater_crit","items/hydras_breath","items/satanic","items/mjollnir","items/power_treads","items/desolator","items/watchers_gaze","items/ballista","items/treads_of_ermacor"},{{"spellicons/snapfire_lil_shredder","spellicons/snapfire_scatterblast","spellicons/snapfire_firesnap_cookie"},{"spellicons/snapfire_scatterblast","spellicons/snapfire_lil_shredder","spellicons/snapfire_firesnap_cookie"},{"spellicons/snapfire_scatterblast","spellicons/snapfire_firesnap_cookie","spellicons/snapfire_lil_shredder"}},{"spellicons/snapfire_lil_shredder","spellicons/snapfire_scatterblast","spellicons/snapfire_firesnap_cookie","spellicons/snapfire_mortimer_kisses"},{"spellicons/snapfire_scatterblast","spellicons/snapfire_firesnap_cookie","spellicons/snapfire_lil_shredder","spellicons/snapfire_mortimer_kisses"}},{"Sniper","sniper","S","43%",{"Hydra's Breath 68%","Daedalus 67%","Mjollnir 44%","Satanic 38%","Power Treads 37%","Butterfly 33%","Treads of Ermacor 19%","Watcher's Gaze 19%","Ballista 15%"},{"Largo 50%","Legion Commander 49%","Dark Seer 48%","Marci 47%"},{"Shrapnel, затем Headshot, затем Take Aim","Shrapnel, затем Take Aim, затем Headshot","Headshot, затем Take Aim, затем Shrapnel"},{"Shrapnel   1, 3, 5, 7","Headshot   2, 4, 8, 9","Take Aim   10, 11, 13, 14","Assassinate   6, 12, 15"},{"Урон   Headshot  110 → 185","Урон   Shrapnel  75 → 160","Длительность   Take Aim  4 → 8","Урон   Assassinate  500 → 900","Урон   Concussive Grenade  200 → 450"},"heroes/npc_dota_hero_sniper",{"items/hydras_breath","items/greater_crit","items/mjollnir","items/satanic","items/power_treads","items/butterfly","items/treads_of_ermacor","items/watchers_gaze","items/ballista"},{{"spellicons/sniper_shrapnel","spellicons/sniper_headshot","spellicons/sniper_take_aim"},{"spellicons/sniper_shrapnel","spellicons/sniper_take_aim","spellicons/sniper_headshot"},{"spellicons/sniper_headshot","spellicons/sniper_take_aim","spellicons/sniper_shrapnel"}},{"spellicons/sniper_shrapnel","spellicons/sniper_headshot","spellicons/sniper_take_aim","spellicons/sniper_assassinate"},{"spellicons/sniper_headshot","spellicons/sniper_shrapnel","spellicons/sniper_take_aim","spellicons/sniper_assassinate","spellicons/sniper_concussive_grenade"}},{"Spirit Breaker","spirit_breaker","C","26%",{"Aghanim's Scepter 67%","Octarine Core 44%","Sabatons of Mordiggian 41%","Phase Boots 32%","Ristul's Devotion 28%","Wind Waker 27%","Trident 47%","Spell Prism 17%","Slippers of the Abyss 16%"},{"Legion Commander 33%","Windranger 30%","Timbersaw 29%","Snapfire 28%"},{"Charge of Darkness, затем Greater Bash, затем Bulldoze","Greater Bash, затем Charge of Darkness, затем Bulldoze","Charge of Darkness, затем Bulldoze, затем Greater Bash"},{"Charge of Darkness   2, 3, 5, 7","Greater Bash   1, 4, 8, 9","Bulldoze   10, 11, 13, 14","Nether Strike   6, 12, 15"},{"Доп. скорость при разбеге   Charge of Darkness  425 → 675","Скорость передвижения   Bulldoze  20% → 32%","Доп. урон вместо оглушения   Greater Bash  50% → 75%","Дополнительный урон   Nether Strike  350 → 650","Доп. скорость от крипов   Empowering Haste  2% → 4,5%"},"heroes/npc_dota_hero_spirit_breaker",{"items/ultimate_scepter","items/octarine_core","items/berserkers_sabatons","items/phase_boots","items/ristuls_devotion","items/wind_waker","items/dark_carnival_game_mode/dc_trident","items/dark_carnival_game_mode/dc_spell_prism","items/slippers_of_the_abyss"},{{"spellicons/spirit_breaker_charge_of_darkness","spellicons/spirit_breaker_greater_bash","spellicons/spirit_breaker_bulldoze"},{"spellicons/spirit_breaker_greater_bash","spellicons/spirit_breaker_charge_of_darkness","spellicons/spirit_breaker_bulldoze"},{"spellicons/spirit_breaker_charge_of_darkness","spellicons/spirit_breaker_bulldoze","spellicons/spirit_breaker_greater_bash"}},{"spellicons/spirit_breaker_charge_of_darkness","spellicons/spirit_breaker_greater_bash","spellicons/spirit_breaker_bulldoze","spellicons/spirit_breaker_nether_strike"},{"spellicons/spirit_breaker_charge_of_darkness","spellicons/spirit_breaker_bulldoze","spellicons/spirit_breaker_greater_bash","spellicons/spirit_breaker_nether_strike","spellicons/spirit_breaker_bull_rush"}},{"Techies","techies","S","42%",{"Octarine Core 60%","Aghanim's Scepter 44%","Guardian Greaves 29%","Wind Waker 26%","Bloodstone 23%","Shiva's Guard 18%","Spell Prism 30%","Trident 29%","Boots of Bearing 21%"},{"Legion Commander 48%","Timbersaw 45%","Hoodwink 45%","Gyrocopter 43%"},{"Sticky Bomb, затем Blast Off!, затем Reactive Tazer","Blast Off!, затем Sticky Bomb, затем Reactive Tazer","Sticky Bomb, затем Reactive Tazer, затем Blast Off!"},{"Sticky Bomb   1, 3, 5, 7","Blast Off!   2, 4, 8, 9","Reactive Tazer   10, 11, 13, 14","Proximity Mines   6, 12, 15"},{"Урон   Reactive Tazer  210 → 460","Урон   Sticky Bomb  320 → 570","Полный урон   Blast Off!  500 → 1005","Макс. зарядов   Proximity Mines  3 → 5"},"heroes/npc_dota_hero_techies",{"items/octarine_core","items/ultimate_scepter","items/guardian_greaves","items/wind_waker","items/bloodstone","items/shivas_guard","items/dark_carnival_game_mode/dc_spell_prism","items/dark_carnival_game_mode/dc_trident","items/boots_of_bearing"},{{"spellicons/techies_sticky_bomb","spellicons/techies_suicide","spellicons/techies_reactive_tazer"},{"spellicons/techies_suicide","spellicons/techies_sticky_bomb","spellicons/techies_reactive_tazer"},{"spellicons/techies_sticky_bomb","spellicons/techies_reactive_tazer","spellicons/techies_suicide"}},{"spellicons/techies_sticky_bomb","spellicons/techies_suicide","spellicons/techies_reactive_tazer","spellicons/techies_land_mines"},{"spellicons/techies_reactive_tazer","spellicons/techies_sticky_bomb","spellicons/techies_suicide","spellicons/techies_land_mines"}},{"Timbersaw","shredder","S+","45%",{"Kaya and Sange 56%","Aghanim's Scepter 50%","Guardian Greaves 49%","Shiva's Guard 45%","Octarine Core 36%","Bloodstone 33%","Giant's Ring 14%","Spell Prism 13%","Havoc Hammer 9%"},{"Largo 56%","Legion Commander 51%","Marci 50%","Venomancer 50%"},{"Whirling Death, затем Reactive Armor, затем Timber Chain","Reactive Armor, затем Whirling Death, затем Timber Chain","Whirling Death, затем Timber Chain, затем Reactive Armor"},{"Whirling Death   1, 3, 5, 7","Reactive Armor   2, 4, 8, 9","Timber Chain   10, 11, 13, 14","Chakram   6, 12, 15"},{"Урон   Whirling Death  270 → 520","Урон   Timber Chain  225 → 475","Доп. броня   Reactive Armor  0,7 → 1,15","Урон в секунду   Flamethrower  70 → 130","Моментальный урон   Chakram  275 → 475"},"heroes/npc_dota_hero_shredder",{"items/kaya_and_sange","items/ultimate_scepter","items/guardian_greaves","items/shivas_guard","items/octarine_core","items/bloodstone","items/dark_carnival_game_mode/dc_giants_ring","items/dark_carnival_game_mode/dc_spell_prism","items/havoc_hammer"},{{"spellicons/shredder_whirling_death","spellicons/shredder_reactive_armor","spellicons/shredder_timber_chain"},{"spellicons/shredder_reactive_armor","spellicons/shredder_whirling_death","spellicons/shredder_timber_chain"},{"spellicons/shredder_whirling_death","spellicons/shredder_timber_chain","spellicons/shredder_reactive_armor"}},{"spellicons/shredder_whirling_death","spellicons/shredder_reactive_armor","spellicons/shredder_timber_chain","spellicons/shredder_chakram"},{"spellicons/shredder_whirling_death","spellicons/shredder_timber_chain","spellicons/shredder_reactive_armor","spellicons/shredder_flamethrower","spellicons/shredder_chakram"}},{"Troll Warlord","troll_warlord","B","39%",{"Daedalus 56%","Satanic 46%","Aghanim's Scepter 38%","Butterfly 32%","Mjollnir 27%","Sange and Yasha 27%","Watcher's Gaze 18%","Treads of Ermacor 17%","Spell Prism 12%"},{"Legion Commander 46%","Largo 45%","Marci 44%","Dark Seer 43%"},{"Whirling Axes (Ranged), затем Fervor, затем Berserker's Rage","Whirling Axes (Ranged), затем Berserker's Rage, затем Fervor","Fervor, затем Whirling Axes (Ranged), затем Berserker's Rage"},{"Whirling Axes (Ranged)   1, 3, 5, 7","Fervor   2, 4, 8, 9","Berserker's Rage   10, 11, 13, 14","Battle Trance   6, 12, 15"},{"Урон   Whirling Axes (дальний бой)  120 → 370","Урон   Whirling Axes (ближний бой)  210 → 460","Макс. число эффектов   Fervor  10 → 12","Доп. скорость передвижения   Berserker's Rage  30 → 50","Перезарядка   Battle Trance  70 → 56"},"heroes/npc_dota_hero_troll_warlord",{"items/greater_crit","items/satanic","items/ultimate_scepter","items/butterfly","items/mjollnir","items/sange_and_yasha","items/watchers_gaze","items/treads_of_ermacor","items/dark_carnival_game_mode/dc_spell_prism"},{{"spellicons/troll_warlord_whirling_axes_ranged","spellicons/troll_warlord_fervor","spellicons/troll_warlord_berserkers_rage"},{"spellicons/troll_warlord_whirling_axes_ranged","spellicons/troll_warlord_berserkers_rage","spellicons/troll_warlord_fervor"},{"spellicons/troll_warlord_fervor","spellicons/troll_warlord_whirling_axes_ranged","spellicons/troll_warlord_berserkers_rage"}},{"spellicons/troll_warlord_whirling_axes_ranged","spellicons/troll_warlord_fervor","spellicons/troll_warlord_berserkers_rage","spellicons/troll_warlord_battle_trance"},{"spellicons/troll_warlord_whirling_axes_ranged","spellicons/troll_warlord_whirling_axes_melee","spellicons/troll_warlord_fervor","spellicons/troll_warlord_berserkers_rage","spellicons/troll_warlord_battle_trance"}},{"Ursa","ursa","C","31%",{"Daedalus 60%","Satanic 46%","Battle Fury 32%","Aghanim's Scepter 30%","Sabatons of Mordiggian 23%","Sange and Yasha 23%","Watcher's Gaze 24%","Treads of Ermacor 23%","Slippers of the Abyss 17%"},{"Legion Commander 39%","Timbersaw 34%","Windranger 34%","Hoodwink 31%"},{"Fury Swipes, затем Overpower, затем Earthshock","Earthshock, затем Fury Swipes, затем Overpower","Overpower, затем Fury Swipes, затем Earthshock"},{"Fury Swipes   1, 3, 5, 7","Overpower   2, 4, 8, 9","Earthshock   10, 11, 13, 14","Enrage   6, 12, 15"},{"Дальность прыжка   Earthshock  250 → 420","Максимум эффектов   Fury Swipes  9 → 13","Атак   Overpower  6 → 8","Длительность   Enrage  5 → 6,5"},"heroes/npc_dota_hero_ursa",{"items/greater_crit","items/satanic","items/bfury","items/ultimate_scepter","items/berserkers_sabatons","items/sange_and_yasha","items/watchers_gaze","items/treads_of_ermacor","items/slippers_of_the_abyss"},{{"spellicons/ursa_fury_swipes","spellicons/ursa_overpower","spellicons/ursa_earthshock"},{"spellicons/ursa_earthshock","spellicons/ursa_fury_swipes","spellicons/ursa_overpower"},{"spellicons/ursa_overpower","spellicons/ursa_fury_swipes","spellicons/ursa_earthshock"}},{"spellicons/ursa_fury_swipes","spellicons/ursa_overpower","spellicons/ursa_earthshock","spellicons/ursa_enrage"},{"spellicons/ursa_earthshock","spellicons/ursa_fury_swipes","spellicons/ursa_overpower","spellicons/ursa_enrage"}},{"Venomancer","venomancer","S+","45%",{"Aghanim's Scepter 56%","Octarine Core 51%","Guardian Greaves 25%","Bloodstone 24%","Shiva's Guard 20%","Hydra's Breath 19%","Boots of Bearing 28%","Trident 24%","Spell Prism 18%"},{"Legion Commander 51%","Dark Seer 50%","Marci 50%","Timbersaw 50%"},{"Plague Ward, затем Venomous Gale, затем Snakekiss","Plague Ward, затем Snakekiss, затем Venomous Gale","Snakekiss, затем Venomous Gale, затем Plague Ward"},{"Plague Ward   1, 3, 5, 7","Venomous Gale   2, 4, 8, 9","Snakekiss   10, 11, 13, 14","Noxious Plague   6, 12, 15"},{"Длительность   Snakekiss  7 → 10","Урон от попадания   Venomous Gale  100 → 290","Урон тотема   Plague Ward  80 → 150","Начальный урон   Noxious Plague  250 → 475"},"heroes/npc_dota_hero_venomancer",{"items/ultimate_scepter","items/octarine_core","items/guardian_greaves","items/bloodstone","items/shivas_guard","items/hydras_breath","items/boots_of_bearing","items/dark_carnival_game_mode/dc_trident","items/dark_carnival_game_mode/dc_spell_prism"},{{"spellicons/venomancer_plague_ward","spellicons/venomancer_venomous_gale","spellicons/venomancer_snakebite"},{"spellicons/venomancer_plague_ward","spellicons/venomancer_snakebite","spellicons/venomancer_venomous_gale"},{"spellicons/venomancer_snakebite","spellicons/venomancer_venomous_gale","spellicons/venomancer_plague_ward"}},{"spellicons/venomancer_plague_ward","spellicons/venomancer_venomous_gale","spellicons/venomancer_snakebite","spellicons/venomancer_noxious_plague"},{"spellicons/venomancer_snakebite","spellicons/venomancer_venomous_gale","spellicons/venomancer_plague_ward","spellicons/venomancer_noxious_plague"}},{"Void Spirit","void_spirit","S","42%",{"Aghanim's Scepter 56%","Octarine Core 47%","Daedalus 42%","Power Treads 30%","Parasma 23%","Phase Boots 15%","Trident 54%","Treads of Ermacor 25%","Spell Prism 22%"},{"Legion Commander 49%","Dark Seer 47%","Hoodwink 46%","Venomancer 45%"},{"Resonant Pulse, затем Aether Remnant, затем Dissimilate","Resonant Pulse, затем Dissimilate, затем Aether Remnant","Aether Remnant, затем Resonant Pulse, затем Dissimilate"},{"Resonant Pulse   1, 3, 5, 7","Aether Remnant   2, 4, 8, 9","Dissimilate   10, 11, 13, 14","Astral Step   6, 12, 15"},{"Длительность притягивания   Aether Remnant  1,6 → 2,8","Базовое здоровье барьера   Resonant Pulse  100 → 300","Доп. урон за единицу атрибута   Intrinsic Edge  15% → 25%","Доп. действенность предметов   Astral Step  25% → 50%"},"heroes/npc_dota_hero_void_spirit",{"items/ultimate_scepter","items/octarine_core","items/greater_crit","items/power_treads","items/devastator","items/phase_boots","items/dark_carnival_game_mode/dc_trident","items/treads_of_ermacor","items/dark_carnival_game_mode/dc_spell_prism"},{{"spellicons/void_spirit_resonant_pulse","spellicons/void_spirit_aether_remnant","spellicons/void_spirit_dissimilate"},{"spellicons/void_spirit_resonant_pulse","spellicons/void_spirit_dissimilate","spellicons/void_spirit_aether_remnant"},{"spellicons/void_spirit_aether_remnant","spellicons/void_spirit_resonant_pulse","spellicons/void_spirit_dissimilate"}},{"spellicons/void_spirit_resonant_pulse","spellicons/void_spirit_aether_remnant","spellicons/void_spirit_dissimilate","spellicons/void_spirit_astral_step"},{"spellicons/void_spirit_aether_remnant","spellicons/void_spirit_resonant_pulse","spellicons/void_spirit_intrinsic_edge","spellicons/void_spirit_astral_step"}},{"Windranger","windrunner","B","37%",{"Daedalus 79%","Hydra's Breath 59%","Power Treads 51%","Mjollnir 44%","Satanic 41%","Desolator 18%","Treads of Ermacor 26%","Watcher's Gaze 25%","Ballista 24%"},{"Legion Commander 45%","Dark Seer 40%","Timbersaw 40%","Void Spirit 38%"},{"Powershot, затем Windrun, затем Shackleshot","Windrun, затем Powershot, затем Shackleshot","Powershot, затем Shackleshot, затем Windrun"},{"Powershot   1, 3, 5, 7","Windrun   2, 4, 8, 9","Shackleshot   10, 11, 13, 14","Focus Fire   6, 12, 15"},{"Урон   Shackleshot  225 → 475","Длит. замедления   Powershot  3 → 6,5","Доп. скорость передвижения   Windrun  50% → 75%","Длительность   Focus Fire  16 → 21","Длительность   Tailwind  2,5 → 3,75"},"heroes/npc_dota_hero_windrunner",{"items/greater_crit","items/hydras_breath","items/power_treads","items/mjollnir","items/satanic","items/desolator","items/treads_of_ermacor","items/watchers_gaze","items/ballista"},{{"spellicons/windrunner_powershot","spellicons/windrunner_windrun","spellicons/windrunner_shackleshot"},{"spellicons/windrunner_windrun","spellicons/windrunner_powershot","spellicons/windrunner_shackleshot"},{"spellicons/windrunner_powershot","spellicons/windrunner_shackleshot","spellicons/windrunner_windrun"}},{"spellicons/windrunner_powershot","spellicons/windrunner_windrun","spellicons/windrunner_shackleshot","spellicons/windrunner_focusfire"},{"spellicons/windrunner_shackleshot","spellicons/windrunner_powershot","spellicons/windrunner_windrun","spellicons/windrunner_focusfire","spellicons/windrunner_tailwind"}}}
-local recipes={{"Watcher's Gaze","Урон",{"1 500","5 975"},{"Desolator","Helm of Iron Will"},{"+80 к урону","+8 к броне","+8 к восстановлению здоровья","Перезарядка 45 сек.","Мана 75"},"items/watchers_gaze",{"items/desolator","items/helm_of_iron_will"}},{"Paladin Sword","Урон",{"1 000","4 950"},{"Sange","Vampire Fangs","Morbid Mask","Voodoo Mask"},{"+45 к урону","+20 к силе","+30% к сопротивлению замедлениям","+15% к пополнению здоровья","+20% к вампиризму","+10% к вампиризму заклинаниями"},"items/dark_carnival_game_mode/dc_paladin_sword",{"items/sange","items/vampire_fangs","items/lifesteal","items/voodoo_mask"}},{"Prince's Knife","Урон",{"750","4 700"},{"Falcon Blade","Mage Slayer"},{"+200 к здоровью","+18% к сопротивлению магии","+5,5 к восстановлению здоровья","+4,3 к восстановлению маны","+26 к урону","Перезарядка 10 сек."},"items/princes_knife",{"items/falcon_blade","items/mage_slayer"}},{"Vindicator's Axe","Урон",{"250","6 250"},{"Mask of Madness","Demon Edge","Yasha"},{"+60 к урону","+30 к скорости атаки","+22% к вампиризму","+20 к ловкости","+9% к скорости передвижения","Перезарядка 16 сек.","Мана 25"},"items/vindicators_axe",{"items/mask_of_madness","items/demon_edge","items/yasha"}},{"Ballista","Урон",{"1 800","6 500"},{"Enchanted Quiver","Dragon Lance","Broadsword","Staff of Wizardry"},{"+15 к урону","+15 к ловкости","+10 к силе","+10 к интеллекту","+400 к дальности атаки (в дальнем бою)","Перезарядка 4 сек."},"items/ballista",{"items/dark_carnival_game_mode/dc_enchanted_quiver","items/dragon_lance","items/broadsword","items/staff_of_wizardry"}},{"Penta-Edged Sword","Урон",{"1 500","6 500"},{"Broom Handle","Broadsword","Sacred Relic","Ring of Protection","Quelling Blade"},{"+87 к урону","+7 к броне","+100 к дальности атаки (в ближнем бою)","Перезарядка 5 сек."},"items/penta_edged_sword",{"items/broom_handle","items/broadsword","items/relic","items/ring_of_protection","items/quelling_blade"}},{"Khanda","Урон",{"4 600"},{"Phylactery","Crystalys"},{"+6 ко всем атрибутам","+5,5 к восстановлению здоровья","+2,25 к восстановлению маны","+32 к урону","Перезарядка 8 сек."},"items/angels_demise",{"items/phylactery","items/lesser_crit"}},{"Giant's Ring","Выживание",{"1 200","5 700"},{"Ring of Health","Reaver","Ogre Axe"},{"+40 к силе","+5 к восстановлению здоровья"},"items/dark_carnival_game_mode/dc_giants_ring",{"items/ring_of_health","items/reaver","items/ogre_axe"}},{"Vermillion Robe","Выживание",{"1 000","9 425"},{"Radiance","Crimson Guard"},{"+300 к здоровью","+10 к восстановлению здоровья","+6 к броне","+60 к урону","+25% к уклонению","Перезарядка 30 сек.","Мана 75"},"items/dark_carnival_game_mode/vermillion_robe",{"items/radiance","items/crimson_guard"}},{"Minotaur Horn","Выживание",{"3 925"},{"Sange","Vanguard","Wind Lace"},{"+20 к силе","+25% к сопротивлению замедлениям","+350 к здоровью","+6 к восстановлению здоровья","+25 к скорости передвижения","Перезарядка 16 сек."},"items/minotaur_horn",{"items/sange","items/vanguard","items/wind_lace"}},{"Arcanist's Armor","Выживание",{"1 500","8 250"},{"Consecrated Wraps","Pipe of Insight","Buckler"},{"+250 к здоровью","+5 ко всем атрибутам","+5 к броне","+15 к восстановлению здоровья","+30% к сопротивлению магии","Перезарядка 50 сек.","Мана 150"},"items/force_field",{"items/consecrated_wraps","items/pipe","items/buckler"}},{"Trickster Cloak","Выживание",{"1 200","5 925"},{"Solar Crest","Glimmer Cape"},{"+10 к броне","+35 к скорости передвижения","+25% к сопротивлению магии","+225 к здоровью","+225 к мане","Перезарядка 16 сек.","Мана 150"},"items/dark_carnival_game_mode/dc_trickster_cloak",{"items/solar_crest","items/glimmer_cape"}},{"Elven Tunic","Выживание",{"500","5 500"},{"Pelt of the Old Wolf","Hyperstone","Talisman of Evasion","Wind Lace","Ring of Protection","Talisman of Evasion"},{"+6 к броне","+30 к скорости передвижения","+30% к уклонению","+60 к скорости атаки"},"items/dark_carnival_game_mode/dc_elven_tunic",{"items/pelt_of_the_old_wolf","items/hyperstone","items/talisman_of_evasion","items/wind_lace","items/ring_of_protection","items/talisman_of_evasion"}},{"Spell Prism","Магия",{"600","5 400"},{"Quickening Charm","Ultimate Orb","Perseverance"},{"+15 ко всем атрибутам","+20% к уменьшению перезарядок заклинаний","+8 к восстановлению здоровья","+4 к восстановлению маны"},"items/dark_carnival_game_mode/dc_spell_prism",{"items/dark_carnival_game_mode/dc_quickening_charm","items/ultimate_orb","items/pers"}},{"Wand of the Brine","Магия",{"600","5 500"},{"Mystic Staff","Kaya"},{"+50 к интеллекту","+10% к урону от заклинаний","+20% к усилению восстановления маны","Перезарядка 20 сек.","Мана 150"},"items/wand_of_the_brine",{"items/mystic_staff","items/kaya"}},{"Devil's Will","Магия",{"1 100","8 500"},{"Dagon"},{"+11 ко всем атрибутам","+250 к здоровью","+475 к мане","+210 к дальности заклинаний","Перезарядка 12 сек.","Мана 220"},"items/dark_carnival_game_mode/devils_will",{"items/dagon_5"}},{"Book of the Dead","Магия",{"1 250","6 450"},{"Necronomicon"},{"+35 к силе","+45 к интеллекту","Перезарядка 30 сек.","Мана 150"},"items/demonicon",{"items/necronomicon_3"}},{"Havoc Hammer","Магия",{"5 300"},{"Reaver","Chasm Stone","Mithril Hammer"},{"+35 к урону","+35 к силе","+60 к радиусу заклинаний","Перезарядка 10 сек."},"items/havoc_hammer",{"items/reaver","items/chasm_stone","items/mithril_hammer"}},{"Timeless Relic","Магия",{"1 000","4 650"},{"Fairy's Trinket","Mystic Staff","Fluffy Hat","Mantle of Intelligence"},{"+225 к здоровью","+35 к интеллекту","+15% к урону от заклинаний","+15% к длительности отрицательных эффектов","+5% к уменьшению расхода маны"},"items/dark_carnival_game_mode/dc_timeless_relic",{"items/dark_carnival_game_mode/dc_fairy_trinket","items/mystic_staff","items/fluffy_hat","items/mantle"}},{"Telescope","Магия",{"5 675"},{"Keen Optic","Aether Lens","Ultimate Orb","Sage's Mask","Mantle of Intelligence"},{"+325 к мане","+4 к восстановлению маны","+20 к интеллекту","+15 к ловкости","+15 к силе","+150 к дальности заклинаний","Доп. дальность атаки (в дальнем бою) 150","Доп. дальность заклинаний от ауры 150"},"items/spy_gadget",{"items/keen_optic","items/aether_lens","items/ultimate_orb","items/sobi_mask","items/mantle"}},{"Slippers of the Abyss","Скорость",{"1 150","5 800"},{"Phase Boots","Mask of Madness","Talisman of Evasion"},{"+65 к скорости передвижения","+50 к урону (ближний бой)","+25 к урону (дальний бой)","+6 к броне","+25% к вампиризму","+20% к уклонению","Перезарядка 8 сек.","Мана 20"},"items/slippers_of_the_abyss",{"items/phase_boots","items/mask_of_madness","items/talisman_of_evasion"}},{"Force Boots","Скорость",{"4 800"},{"Boots of Speed","Force Staff","Aether Lens"},{"+115 к скорости передвижения","+30 к восстановлению здоровья","+175 к здоровью","+10 к интеллекту","+300 к мане","+2,5 к восстановлению маны","Перезарядка 8 сек.","Мана 75"},"items/force_boots",{"items/boots","items/force_staff","items/aether_lens"}},{"Trident","Атрибуты",{"1 000","7 000"},{"Kaya","Sange","Yasha","Kaya and Sange","Yasha","Sange and Yasha","Kaya","Yasha and Kaya","Sange"},{"+30 к силе","+30 к ловкости","+30 к интеллекту","+30 к урону","+30% к сопротивлению эффектам","+30% к сопротивлению замедлениям","+30% к пополнению здоровья","+30 к скорости атаки","+15% к скорости передвижения","+15% к урону от заклинаний","+30% к усилению восстановления маны","+30% к скорости применения заклинаний"},"items/dark_carnival_game_mode/dc_trident",{"items/kaya","items/sange","items/yasha","items/kaya_and_sange","items/yasha","items/sange_and_yasha","items/kaya","items/yasha_and_kaya","items/sange"}},{"Apex","Атрибуты",{"3 000","7 800"},{"Vambrace","Reaver","Vambrace","Mystic Staff","Vambrace","Eaglesong","Bracer","Bracer"},{"+15 к выбранному атрибуту","+10 ко всем атрибутам"},"items/apex",{"items/vambrace","items/reaver","items/vambrace","items/mystic_staff","items/vambrace","items/eagle","items/bracer","items/bracer"}},{"Treads of Ermacor","Атрибуты",{"2 000","5 400"},{"Power Treads","Vambrace","Bracer","Bracer"},{"+70 к скорости передвижения","+30 к скорости атаки","+12 ко всем атрибутам","+30 к выбранному атрибуту"},"items/treads_of_ermacor",{"items/power_treads","items/vambrace","items/bracer","items/bracer"}},{"Quickening Charm","Атрибуты",{"600","2 000"},{"Perseverance"},{"+12% к уменьшению перезарядок заклинаний","+7,5 к восстановлению здоровья","+2,75 к восстановлению маны"},"items/dark_carnival_game_mode/dc_quickening_charm",{"items/pers"}},{"Fairy's Trinket","Атрибуты",{"460","850"},{"Fluffy Hat","Mantle of Intelligence"},{"+175 к здоровью","+5 к интеллекту","+5% к урону от заклинаний","+5% к уменьшению расхода маны"},"items/dark_carnival_game_mode/dc_fairy_trinket",{"items/fluffy_hat","items/mantle"}},{"Pelt of the Old Wolf","Атрибуты",{"1 700"},{"Wind Lace","Ring of Protection","Talisman of Evasion"},{"+4 к броне","+25 к скорости передвижения","+16% к уклонению"},"items/pelt_of_the_old_wolf",{"items/wind_lace","items/ring_of_protection","items/talisman_of_evasion"}},{"Broom Handle","Атрибуты",{"325","600"},{"Ring of Protection","Quelling Blade"},{"+50 к дальности атаки (в ближнем бою)","+10 к урону","+4 к броне"},"items/broom_handle",{"items/ring_of_protection","items/quelling_blade"}},{"Vampire Fangs","Атрибуты",{"300","1 850"},{"Morbid Mask","Voodoo Mask"},{"+16% к вампиризму","+12% к вампиризму заклинаниями"},"items/vampire_fangs",{"items/lifesteal","items/voodoo_mask"}},{"Enchanted Quiver","Атрибуты",{"700","2 700"},{"Broadsword","Staff of Wizardry"},{"+16 к урону","+12 к интеллекту","+85 к дальности атаки (в дальнем бою)","Перезарядка 4 сек."},"items/dark_carnival_game_mode/dc_enchanted_quiver",{"items/broadsword","items/staff_of_wizardry"}},{"Vambrace","Атрибуты",{"990","2 000"},{"Bracer","Bracer","Null Talisman","Null Talisman","Wraith Band","Wraith Band"},{"+15 к выбранному атрибуту","+10 ко всем атрибутам"},"items/vambrace",{"items/bracer","items/bracer","items/null_talisman","items/null_talisman","items/wraith_band","items/wraith_band"}},{"Keen Optic","Атрибуты",{"200","600"},{"Sage's Mask","Mantle of Intelligence"},{"+1,4 к восстановлению маны","+5 к интеллекту","+85 к дальности заклинаний"},"items/keen_optic",{"items/sobi_mask","items/mantle"}}}
-local teams={{"58%","Sniper","Gyrocopter","Legion Commander","Hoodwink"},{"58%","Kunkka","Sniper","Legion Commander","Hoodwink"},{"57%","Sniper","Timbersaw","Legion Commander","Hoodwink"},{"57%","Sniper","Dark Seer","Gyrocopter","Legion Commander"},{"56%","Sniper","Gyrocopter","Timbersaw","Legion Commander"},{"56%","Sniper","Venomancer","Gyrocopter","Legion Commander"},{"56%","Kunkka","Sniper","Gyrocopter","Legion Commander"},{"56%","Kunkka","Gyrocopter","Legion Commander","Hoodwink"},{"55%","Kunkka","Sniper","Legion Commander","Muerta"},{"55%","Lina","Dark Seer","Gyrocopter","Legion Commander"},{"55%","Lina","Sniper","Dark Seer","Legion Commander"},{"55%","Lina","Sniper","Legion Commander","Hoodwink"}}
 local book={
 ["items/abyssal_blade"]={"Abyssal Blade", "items/abyssal_blade", 6150, 1275, {{"items/basher", "items/dragon_lance"}}},
 ["items/basher"]={"Skull Basher", "items/basher", 2875, 825, {{"items/mithril_hammer", "items/belt_of_strength"}}},
@@ -9072,127 +8596,91 @@ local book={
 ["items/blitz_knuckles"]={"Blitz Knuckles","items/blitz_knuckles",1000,0,{}},
 ["items/bfury"]={"Battle Fury","items/bfury",3900,400,{{"items/pers","items/broadsword","items/broadsword","items/quelling_blade"}}},
 }
-local index={}
-for i,h in ipairs(heroes) do index[h[2]]=i end
-local byName,byPath={},{}
-for _,entry in ipairs(catalog) do
- local path=entry[2]:match("^panorama/images/(.-)_png.vtex_c$")
- if path=="items/recipe" then path=entry[1]=="Dagon Recipe" and "items/recipe_dagon" or "items/recipe_necronomicon" end
- if path and book[path] then byName[entry[1]]=path byPath[path]=entry[1] end
-end
-for _,hero in ipairs(heroes) do
- local partsForHero={}
- for _,path in ipairs(hero[11]) do
-  local item=book[path]
-  if item then
-   for _,variant in ipairs(item[5]) do
-    for _,part in ipairs(variant) do
-     local name=byPath[part]
-     if name then partsForHero[name]=true end
+local buyerEnabled,swapBusy=function()return false end,function()return false end
+local function setupShopV2()
+ local g=Menu.Create("Miscellaneous","Other","Dark Carnival","Лавка V2","Core guide hints")
+ g:ForceLocalization("Подсказки по гайду")
+ local enabled=g:Switch("Показывать на карточках",true,"\u{f06e}")
+ local frames=g:Switch("Цветные рамки",true)
+ frames:ToolTip("Зелёная — по гайду, жёлтая — компонент, синяя — есть компоненты или предмет.")
+ local icons=g:Switch("Иконки конечных предметов",true)
+ local textures={}
+ local function image(path)
+  if not path or not icons:Get() then return end
+  if textures[path]==nil then
+   local ok,id=pcall(Render.LoadImage,"panorama/images/"..path.."_png.vtex_c")
+   textures[path]=ok and type(id)=="number" and id>0 and id or false
+  end
+  return textures[path]
+ end
+ local parts=g:Switch("Показывать компоненты",true)
+ local stats=g:Switch("Доля победителей",true)
+ stats:ToolTip("У какой доли победителей на этом герое был предмет к концу забега. Это не шанс победы.")
+ local low=g:Switch("Отмечать вне сборки",true)
+ local offset=g:Slider("Высота над низом карточки",0,160,63,"%d px")
+ g:Label("Данные гайда · 1.6.4")
+ local info=g:Label("Открой лавку в забеге")
+ local last
+ local function status(t)
+  if last~=t then info:ForceLocalization(t) last=t end
+ end
+ local byHero,byName,byID={},{},{}
+ local function norm(s) return (s:lower():gsub("[^%w]","")) end
+ for _,h in ipairs(heroes) do byHero[h[2]]=h end
+ for k,it in pairs(book) do
+  byName[norm(it[1])]=k
+  byID[k:match("([^/]+)$")]=k
+ end
+ local reserve,cardTotal
+ local function missing(total,gold,floor)
+  if total and total>0 and gold then return math.max(0,total+floor-gold) end
+ end
+ local function hints(h,owned)
+  local goals,sub={},{}
+  local function walk(k,goal,seen)
+   if seen[k] or not book[k] then return end
+   seen[k]=true
+   for _,variant in ipairs(book[k][5] or {}) do
+    for _,id in ipairs(variant) do
+     if not owned[id] then
+      sub[id]=sub[id] or goal
+      walk(id,goal,seen)
+     end
     end
    end
   end
- end
- guideParts[hero[2]]=partsForHero
-end
-local blocks={}
-local updating=false
-local signature
-local function handle(row)
- if updating or not master:Get() then return end
- local choice,off
- for _,item in ipairs(row.items) do
-  local value=row.widget:Get(item[1])
-  if value~=item[3] then
-   if value then choice=item elseif item[3] then off=item.target end
+  for i,k in ipairs(h[11]) do
+   local text=h[5][i] or ""
+   local name=text:gsub("%s*[%d.,]+%%$","")
+   goals[k]={name=name,pct=text:match("[%d.,]+%%$"),event=i>6}
+   if not owned[k] then walk(k,{name,k},{}) end
   end
- end
- if not choice and not off then return end
- signature=nil
- if choice then
-  for _,e in ipairs(entries) do
-   if e[1]==choice.target then applyChoice(e[1]) return end
-  end
-  show(choice.target and "Вне фильтра героя" or "Не продаётся отдельно")
- elseif off then applyChoice(off) end
-end
-local function makeRow(id)
- local row={items={},widget=group:MultiSelect(id,{},true)}
- row.widget:Visible(false)
- row.widget:OneItemSelection(false)
- row.widget:DragAllowed(false)
- row.widget:SetCallback(function() handle(row) end,false)
- return row
-end
-for i=1,9 do
- local block={}
- if i==1 or i==7 then
-  block.head=group:Label(i==1 and "К концу забега · доля победителей" or "Лавка события")
-  block.head:Visible(false)
- end
- block.main=makeRow("Build item "..i)
- block.parts=makeRow("Build parts "..i)
- blocks[i]=block
-end
-local function entry(path,label)
- local v=book[path]
- local name=byPath[path]
- return {label or name or v[1],"panorama/images/"..v[2].."_png.vtex_c",targets[name]==true,target=name}
-end
-local function updateRow(row,label,data,tip)
- local widget=row.widget
- row.items=data
- if #data==0 then widget:Visible(false) return end
- local list,enabled={},{}
- for i,v in ipairs(data) do
-  list[i]={v[1],v[2],v[3]}
-  if v[3] then enabled[#enabled+1]=v[1] end
- end
- widget:Update(list,true,false)
- for _,v in ipairs(data) do widget:Set(v[1],v[3]) end
- widget:ForceLocalization(label)
- widget:ToolTip(tip)
- widget:Visible(true)
-end
-local function rebuild(h)
- for i,b in ipairs(blocks) do
-  local id=h and h[11][i]
-  local item=id and book[id]
-  if b.head then b.head:Visible(item~=nil) end
-  if not item then
-   b.main.widget:Visible(false) b.parts.widget:Visible(false)
-  else
-   local lines,parts={},{}
-   for j,variant in ipairs(item[5]) do
-    local names={}
-    for k,path in ipairs(variant) do
-     local c=book[path]
-     names[k]=byPath[path] or c[1]
-     if j==1 then parts[k]=entry(path,names[k].." · "..k) end
+  return function(name)
+   local k=byName[norm(name)]
+   if not k then return nil end
+   local goal=goals[k]
+   if owned[k] then return "Уже есть",3 end
+   local started=false
+    for _,variant in ipairs(book[k][5] or {}) do
+     for _,id in ipairs(variant) do if owned[id] then started=true end end
     end
-    lines[j]=table.concat(names," + ")
+   if goal then
+    local tag=started and "Есть компоненты" or goal.event and "Лавка события" or "По гайду"
+    return tag..(stats:Get() and goal.pct and " · у "..goal.pct.." победителей" or ""),started and 3 or 1
    end
-   if item[4]>0 then
-    parts[#parts+1]={"Рецепт · "..item[4],"panorama/images/items/recipe_png.vtex_c",false}
-   end
-   local text=#lines>0 and table.concat(lines,"\nили ") or "Покупается целиком"
-   if item[4]>0 then text=text.."\nДоплата · "..item[4].." зол." end
-   updateRow(b.main,h[5][i],{entry(id)},text)
-   updateRow(b.parts,#lines>1 and "Состав 1" or "Состав",parts,text)
+   if sub[k] then if parts:Get() then return (started and "Собирается для " or "Для ")..sub[k][1],started and 3 or 2,sub[k][2] end return end
+   if low:Get() then return "Вне сборки",4 end
   end
  end
-end
-return function(enabled)
- local me=enabled and Heroes.GetLocal()
- local key=me and (NPC.GetUnitName(me) or ""):gsub("^npc_dota_hero_","") or "-"
- local stamp=key.."/"..tostring(revision).."/"..tostring(lastPool)
- if stamp==signature then return end
- updating=true
- local ok,err=pcall(rebuild,heroes[index[key]])
- updating=false
- signature=stamp
- if not ok and Log then Log.Write("[Build] "..tostring(err)) end
-end
+ local function valid(p) return p and p:IsValid() and p:IsVisible() end
+    local function shop()
+        if Engine.GetLevelNameShort()~="camp" then return end
+        local hud=Panorama.GetPanelByName("DotaHud",false)
+        if not valid(hud) then return end
+        local root=hud:FindChildTraverse("CustomUIRoot")
+        if not valid(root) or not root:HasClass("ShopIsOpen") then return end
+        local box=root:FindChildTraverse("BasicItemsContainer")
+        if valid(box) then return box end
     end
     local function title(card)
         if not valid(card) then return end
@@ -9210,6 +8698,181 @@ end
         end
         if t then return (t:GetText() or ""):gsub("<[^>]+>",""):match("^%s*(.-)%s*$"):lower() end
     end
+
+ local colors={{79,226,147},{255,202,91},{100,187,255},{255,135,125}}
+ local font,rows,nextRead=nil,{},0
+ local function bottomOfParts(card)
+  local list=card:FindChildTraverse("ItemComponentContainer")
+  if not valid(list) then return end
+  local bottom
+  local function measure(panel,depth)
+   if depth>7 or not valid(panel) then return end
+   local b=panel:GetBounds()
+   if b and b.w>0 and b.h>0 then bottom=math.max(bottom or 0,b.y+b.h) end
+   for i=0,panel:GetChildCount()-1 do measure(panel:GetChild(i),depth+1) end
+  end
+  for i=0,list:GetChildCount()-1 do measure(list:GetChild(i),1) end
+  return bottom
+ end
+ local function place(r,bottom,size,two,preferred)
+  if not bottom or bottom<=r.y then return end
+  local upper=bottom+6+(two and math.min(13,size)+12 or 4)
+  local lower=r.y+r.h-math.max(49,math.floor(r.w*0.18))-size-5
+  if upper<=lower then return math.max(upper,math.min(lower,r.y+r.h-preferred-size-7)) end
+ end
+ local function compact(r,row,c,id)
+  local center=r.x+r.w/2
+  local half=math.max(40,r.w*0.15)
+  local width=r.w/2-half-10
+  local y=r.y+r.h-27
+  if width<44 then return end
+  local function pill(x,text,color)
+   local fs=13
+   local w=Render.TextSize(font,fs,text).x
+   if w>width-6 then fs=fs*(width-6)/w w=Render.TextSize(font,fs,text).x end
+   if fs<9 then return end
+   Render.FilledRect(Vec2(x-w/2-3,y-10),Vec2(x+w/2+3,y+10),Color(12,15,22,242),4)
+   Render.Text(font,fs,text,Vec2(x-w/2,y-fs/2),color)
+  end
+  local pct=row[2]:match("(%d+%%)")
+  local tag=({"Гайд","Для сборки","Начато","Вне сборки"})[row[3]]
+  if row[2]=="Уже есть" then tag=row[2] end
+  if pct then tag=tag.." "..pct end
+  local x=center-half-width/2
+  pill(x,tag,Color(c[1],c[2],c[3],255))
+  local right=center+half+width/2
+  if row[5] and row[5]>0 then
+   pill(right,"−"..row[5].." зол.",Color(255,209,104,255))
+  elseif id then
+   pcall(Render.Image,id,Vec2(right-13,y-9),Vec2(26,18),Color(255,255,255,255),3)
+  end
+ end
+ local function refresh(box)
+  rows={}
+  local hero=Heroes.GetLocal()
+  local h=hero and byHero[(NPC.GetUnitName(hero) or ""):gsub("^npc_dota_hero_","")]
+  if not h then return status("Нет данных по герою") end
+  local owned={}
+  for i=0,16 do
+   local it=NPC.GetItemByIndex(hero,i)
+   if it and Entities.Contains(it) then
+    local id=byID[(Ability.GetName(it) or ""):gsub("^item_","")]
+    if id then owned[id]=true end
+   end
+  end
+  local label=hints(h,owned)
+  local pl=Players.GetLocal()
+  local gold=pl and Player.GetTotalGold(pl)
+  local count,known=0,0
+  for i=0,box:GetChildCount()-1 do
+   local card=box:GetChild(i)
+   local name=title(card)
+   if name and name~="" then
+    count=count+1
+    if byName[norm(name)] then known=known+1 end
+    local text,kind,path=label(name)
+    if text then
+     local deficit
+     if kind~=4 and not owned[byName[norm(name)]] then
+      deficit=missing(cardTotal(card,0),gold,reserve:Get())
+     end
+     local ok,bottom=pcall(bottomOfParts,card)
+     rows[#rows+1]={card,text,kind,path,deficit,ok and bottom or nil}
+    end
+   end
+  end
+  status(h[1].." · распознано "..known.."/"..count)
+ end
+ local function draw()
+  if not enabled:Get() then rows={} nextRead=0 return status("Подсказки выключены") end
+  local box=shop()
+  if not box then rows={} nextRead=0 return status("Открой лавку в забеге") end
+  local t=os.clock()
+  if t>=nextRead then nextRead=t+0.2 refresh(box) end
+  if #rows==0 then return end
+  font=font or Render.LoadFont("Segoe UI",Enum.FontCreate.FONTFLAG_ANTIALIAS,650)
+  local screen=Render.ScreenSize()
+  for _,row in ipairs(rows) do
+   local r=valid(row[1]) and row[1]:GetBounds()
+   if r and r.w>90 and r.h>100 then
+    local size=math.min(15,math.max(11,math.floor(r.w/19)))
+    local c=colors[row[3]]
+    if row[3]~=4 and frames:Get() then
+     pcall(function()
+      Render.Rect(Vec2(r.x+2,r.y+2),Vec2(r.x+r.w-2,r.y+r.h-2),Color(c[1],c[2],c[3],225),8,Enum.DrawFlags.RoundCornersAll,2)
+     end)
+    end
+    local id=image(row[4])
+    local gap=id and 31 or 0
+    local w=Render.TextSize(font,size,row[2]).x
+    local room=r.w-20-gap
+    if w>room then size=size*room/w w=Render.TextSize(font,size,row[2]).x end
+    local x=r.x+(r.w-w-gap)/2
+    local y=place(r,row[6],size,row[5] and row[5]>0,offset:Get())
+    if not y then
+     compact(r,row,c,id)
+    elseif y>=r.y and y+size<screen.y then
+     Render.FilledRect(Vec2(x-8,y-4),Vec2(x+w+gap+8,y+size+5),Color(12,15,22,242),4)
+     if id then
+      if pcall(Render.Image,id,Vec2(x,y+(size-18)/2),Vec2(25,18),Color(255,255,255,255),3) then x=x+gap else x=x+gap/2 end
+     end
+     if row[5] and row[5]>0 then
+      local msg="Не хватает "..row[5].." золота"
+      local fs=math.min(13,size)
+      local width=Render.TextSize(font,fs,msg).x
+      local left=r.x+(r.w-width)/2
+      local top=y-fs-10
+      if top>=r.y then
+       Render.FilledRect(Vec2(left-6,top-2),Vec2(left+width+6,top+fs+3),Color(12,15,22,242),4)
+       Render.Text(font,fs,msg,Vec2(left,top),Color(255,209,104,255))
+      end
+     end
+     Render.Text(font,size,row[2],Vec2(x,y),Color(c[1],c[2],c[3],255))
+    end
+   end
+  end
+ end
+ local buy=Menu.Create("Miscellaneous","Other","Dark Carnival","Лавка V2","Core guide buyer")
+ buy:ForceLocalization("Автозакуп · тест")
+ local auto=buy:Switch("Включить автозакуп",false)
+ buyerEnabled=function() return auto:Get() end
+ auto:ToolTip("Работает при закрытом меню Umbrella. На время автозакупа ручная замена и F6 приостановлены.")
+ local guide=buy:Switch("Покупать по гайду",true)
+ local partial=buy:Switch("Покупать компоненты",true)
+ partial:ToolTip("Разрешает промежуточные предметы и неполные покупки. Если выключено, нужна вся сумма на готовый предмет.")
+ local pin=buy:Switch("Закреплять при нехватке",true)
+ local aug=buy:Switch("Учитывать примочки",true)
+ aug:ToolTip("Среди доступных частей одного предмета сначала выбирает строки с примочками любого типа.")
+ local lives=buy:Switch("Купить жизнь",false)
+ lives:ToolTip("Одна жизнь за посещение, перед предметами.")
+ reserve=buy:Slider("Оставить золота",0,5000,500,"%d")
+ local reroll=buy:Switch("Бесплатное обновление",false)
+ reroll:ToolTip("Если купить нечего, обновляет свободные карточки. Все нужные предметы должны быть закреплены.")
+ local limit=buy:Combo("Бесплатных попыток",{"Одна","Две","Все"},0)
+ local paid=buy:Switch("Платное обновление",false)
+ paid:ToolTip("Только после бесплатных попыток. Остаток золота сохраняется.")
+ local cap=buy:Slider("Бюджет на обновления",0,2000,500,"%d")
+ cap:ToolTip("Общий лимит золота за одно посещение лавки. 0 — не тратить.")
+ local finish=buy:Switch("Сначала начатые",true)
+ finish:ToolTip("Сначала покупает доступные части начатой сборки. Из нескольких начатых сначала выбирает самый дешёвый остаток.")
+ local function rollCost(gratis,cost,used,spent,budget,freeOn,mode,paidOn,maxSpend)
+  if gratis then
+   if cost or not freeOn then return nil,"Бесплатный пропуск" end
+   if mode~=2 and used>=mode+1 then return nil,"Лимит бесплатных попыток" end
+   return 0
+  end
+  if not paidOn then return nil,"Платные отключены" end
+  if not cost or cost<1 then return nil,"Цена не определена" end
+  if spent+cost>maxSpend then return nil,"Лимит на обновления" end
+  if cost>budget then return nil,"Сохраняю запас золота" end
+  return cost
+ end
+
+ local note=buy:Label("Автозакуп выключен")
+ local message
+ local function tell(s)
+  if message~=s then message=s note:ForceLocalization(s) end
+ end
     local function pinButton(p,d)
         if d>7 or not valid(p) or p:GetID()=="ItemComponentContainer" then return end
         local kind=p:GetPanelType()
@@ -9225,84 +8888,271 @@ end
         return card:HasClass("IsPinned") or card:HasClass("Pinned") or card:HasClass("Locked")
             or (b and (b:HasClass("Locked") or b:HasClass("IsPinned"))),b
     end
-    local pinError,verifyOff
-    local function locate(box,target)
-        local found,all,index=nil,true,nil
-        for i=0,box:GetChildCount()-1 do
-            local c=box:GetChild(i)
-            local name=title(c)
-            if valid(c) and (not name or name=="") then all=false end
-            if name==target then
-                if locked(c) then return c,true,i end
-                found=c index=i
-            end
+    local function price(p,d)
+        if d>9 or not valid(p) or p:GetPanelType()=="DOTADarkCarnivalAugmentDetails" then return end
+        if p:GetID()=="BasicItemGoldLabel" or p:HasClass("BasicItemGoldLabel") then
+            return tonumber((p:GetText() or ""):gsub("[^0-9]",""),10)
         end
-        return found,all,index
+        for i=0,p:GetChildCount()-1 do
+            local n=price(p:GetChild(i),d+1)
+            if n then return n end
+        end
     end
-    local function watch()
-        if os.clock()<(nextCheck or 0) then return end
-        nextCheck=os.clock()+0.35
-        if verifyOff then
-            local old=verifyOff
-            verifyOff=nil
-            local box=shop()
-            local card=box and box:GetChild(old.index)
-            if card and title(card)==old.name and not locked(card) then show("Откреплено")
-            else show("Проверь открепление") end
+    cardTotal=function(p,d)
+        if d>9 or not valid(p) or p:GetID()=="ItemComponentContainer" then return end
+        if p:GetID()=="TreeCostLabel" or p:HasClass("TreeCostLabel") then
+            local digits=(p:GetText() or ""):gsub("<[^>]+>",""):gsub("[^0-9]","")
+            return tonumber(digits)
         end
-        local box=shop()
-        if not box then
-            if next(releases) then show("Лавка закрыта · проверь закреп") end
-            releases={}
-            info:ForceLocalization("Открой лавку") return
+        for i=0,p:GetChildCount()-1 do
+            local n=cardTotal(p:GetChild(i),d+1)
+            if n then return n end
         end
-        local target,c,index,removing
-        for name in pairs(releases) do
-            releases[name]=nil
-            local card,_,i=locate(box,name:lower())
-            if card and locked(card) then target,c,index,removing=name,card,i,true break end
-        end
-        if not removing then
-            removing=false
-            local count,done,present=0,0,0
-            local lookup={}
-            for name in pairs(targets) do lookup[name:lower()]=name count=count+1 end
-            if count==0 then info:ForceLocalization("Без целей · ручная замена") return end
-            local seen,candidates={},{}
-            for i=0,box:GetChildCount()-1 do
-                local card=box:GetChild(i)
-                local name=lookup[title(card)]
-                if name then
-                    local fixed,button=locked(card)
-                    if fixed then seen[name]=true attempts[name]=nil
-                    elseif seen[name]==nil then seen[name]=false end
-                    if not fixed and not candidates[name] and attempts[name]~=i and valid(button) and not button:HasClass("Disabled") then
-                        candidates[name]={card,i}
-                    end
-                end
-            end
-            for name in pairs(targets) do
-                if seen[name]==nil then attempts[name]=nil
-                else present=present+1 if seen[name] then done=done+1 end end
-            end
-            if not pin:Get() then attempts={} info:ForceLocalization("В лавке · "..present.." / "..count) return end
-            for name,v in pairs(candidates) do if not seen[name] then target,c,index=name,v[1],v[2] break end end if not c then
-                info:ForceLocalization("Закреплено · "..done.." / "..count..(present>done and " · проверь" or "")) return
-            end
-            attempts[target]=index
-        end
-        local fixed,b=locked(c)
-        if removing and not fixed then show("Карточка не закреплена") return end
-        if fixed and not removing then info:ForceLocalization("Цель закреплена") return end
-        if not removing and not pin:Get() then info:ForceLocalization("Цель в лавке") lastPin=nil return end
-        if not valid(b) then info:ForceLocalization("Не вижу кнопку закрепления") return end
-        if b:HasClass("Disabled") then info:ForceLocalization("Закрепление недоступно") return end
-        local hud=Panorama.GetPanelByName("DotaHud",false)
-        if not valid(hud) or index==nil then return end
-        lastPin=target
-        pinError=nil
-        info:ForceLocalization(removing and "Открепляю" or "Закрепляю цель")
-        local js=[=[(function(i,wanted,remove){
+    end
+
+ local function walk(p,fn,d)
+  if d>10 or not valid(p) then return end
+  fn(p)
+  for j=0,p:GetChildCount()-1 do walk(p:GetChild(j),fn,d+1) end
+ end
+ local function inspect(p,roll)
+  local has,free,cost=false,false,nil
+  walk(p,function(q)
+   if q:GetPanelType()=="DOTADarkCarnivalAugmentDetails" then has=true end
+   if q:GetPanelType()=="Label" then
+    local text=(q:GetText() or ""):gsub("<[^>]+>","")
+    if text:upper():find("FREE",1,true) or text:find("БЕСПЛАТ",1,true) or text:find("Бесплат",1,true) or text:find("бесплат",1,true) then free=true end
+    local v=tonumber((text:gsub("[%s\194\160]","")))
+    if roll then
+     v=v or tonumber(text:match(":%s*(%d+)%s*$"))
+     if v and v>0 and v%1==0 then cost=math.max(v,cost or 0) end
+    elseif v and v>=50 then cost=math.max(v,cost or 0) end
+   end
+  end,0)
+  if roll and free and cost and cost<10 then cost=nil end
+  return has,free,cost
+ end
+ local function usable(q)
+  if not valid(q) then return false end
+  for _,c in ipairs({"Disabled","RecipeLocked","Locked","OwnedItem","Purchased","AtMaxLives","MaxLives","CannotAfford","OutOfRerolls","NoRerolls"}) do
+   if q:HasClass(c) then return false end
+  end
+  return true
+ end
+ local function choose(h,owned,offers,budget,allowParts,prefer)
+  local ranks={}
+  local function add(k,i,depth)
+   if not k or owned[k] or not book[k] or ranks[k] and ranks[k]<=i then return end
+   ranks[k]=i
+   if allowParts and depth<5 then
+    for _,v in ipairs(book[k][5] or {}) do
+     for _,id in ipairs(v) do add(id,i+100,depth+1) end
+    end
+   end
+  end
+  for i,k in ipairs(h[11]) do add(k,i,0) end
+  local focus
+  if finish:Get() then
+   for _,c in ipairs(offers) do
+    if ranks[c.id] and c.total and c.total>0 then
+     for _,variant in ipairs(book[c.id][5] or {}) do
+      for _,part in ipairs(variant) do
+       if owned[part] and (not focus or c.total<focus.total) then focus=c end
+      end
+     end
+    end
+   end
+  end
+  if focus then
+   local can=false
+   for _,r in ipairs(focus.rows) do
+    if r.cost<=budget and (allowParts or focus.total<=budget) then can=true break end
+   end
+   if not can then focus=nil end
+  end
+  local best,hold,match,protected,openSlot=nil,nil,false,true,false
+  for _,c in ipairs(offers) do
+   if not c.fixed then openSlot=true end
+   local rank=ranks[c.id]
+   if rank then
+    match=true
+    if not c.fixed then protected=false end
+    local short=c.total and c.total>0 and c.total>budget
+    if short and not c.skipPin and not c.fixed and (not hold or hold.rank>rank) then hold={card=c,rank=rank} end
+    if (not focus or focus==c) and (allowParts or c.total and not short) then
+     for _,r in ipairs(c.rows) do
+      if r.cost<=budget and (not best or rank<best.rank or rank==best.rank and prefer and r.aug and not best.aug) then
+       best={card=c,row=r,rank=rank,aug=r.aug}
+      end
+     end
+    end
+   end
+  end
+  return best,hold,match,protected and openSlot and not best
+ end
+ local function offersOf(box)
+  local offers,sig,known={}, {},true
+  for i=0,box:GetChildCount()-1 do
+   local p=box:GetChild(i)
+   if valid(p) then
+    local list=p:FindChildTraverse("ItemComponentContainer")
+    local name=title(p)
+    if name and name~="" and valid(list) then
+     local id=byName[norm(name)]
+     if not id then known=false end
+     local fixed,lock=locked(p)
+     local c={slot=i,id=id,name=name,rows={},fixed=fixed,lock=lock,p=p,total=cardTotal(p,0)}
+     for j=0,list:GetChildCount()-1 do
+      local q=list:GetChild(j)
+      if usable(q) then
+       local cost=price(q,0)
+       if cost and (cost>0 or q:HasClass("IsRecipe")) then
+        c.rows[#c.rows+1]={idx=j,p=q,cost=cost,aug=inspect(q)}
+       end
+      end
+     end
+     offers[#offers+1]=c sig[#sig+1]=name
+    elseif list or name then known=false end
+   end
+  end
+  return offers,table.concat(sig,"|"),known
+ end
+ local function bag(hero)
+  local owned,ids,free={},{},false
+  for i=0,16 do
+   local it=NPC.GetItemByIndex(hero,i)
+   if it and Entities.Contains(it) then
+    local name=Ability.GetName(it) or ""
+    local k=byID[name:gsub("^item_","")]
+    if k then owned[k]=true end
+    ids[#ids+1]=name..Entity.GetIndex(it)
+   elseif i<9 then free=true end
+  end
+  table.sort(ids)
+  return owned,table.concat(ids,","),free
+ end
+ local visit,nextTick=nil,0
+ local function pause(reason) visit.stop=reason tell(reason) end
+ local once=0
+ buy:Button("Купить один компонент",function()
+  if not auto:Get() then tell("Включи автозакуп") return end
+  if not shop() then tell("Открой лавку") return end
+  if visit and (visit.pending or visit.stop) then tell(visit.stop or "Жду подтверждения") return end
+  once=os.clock()+2
+ end,false,1.0)
+ local function step()
+  local t=os.clock()
+  if t<nextTick then return end
+  nextTick=t+0.18
+  local box=shop()
+  if not box then
+   once=0
+   if visit then
+    visit.closed=visit.closed or t
+    if t-visit.closed>3 then visit=nil end
+   end
+   return tell(auto:Get() and "Ожидаю лавку" or "Автозакуп выключен") end
+  if not auto:Get() then once=0 return tell("Автозакуп выключен") end
+  if not visit then visit={start=t} end
+  local v=visit
+  v.closed=nil
+  if v.stop then return tell(v.stop) end
+  local opened=Menu.Opened()
+  if swapBusy() then return tell("Ожидаю завершения замены") end
+  for _,page in ipairs({"Бот","Autoplay"}) do
+   local ok,on=pcall(function() local w=PAGES.find(page,"Self-Play","Enable") return w and w:Get() end)
+   if ok and on then return tell("Пауза · включён бот") end
+  end
+  local hero,pl=Heroes.GetLocal(),Players.GetLocal()
+  if not hero or not pl then return tell("Жду игрока") end
+  local h=byHero[(NPC.GetUnitName(hero) or ""):gsub("^npc_dota_hero_","")]
+  if not h then return tell("Нет гайда для героя") end
+  local gold=Player.GetTotalGold(pl)
+  if not gold or gold<0 then return tell("Баланс недоступен") end
+  local offers,sig,known=offersOf(box)
+  local owned,items,free=bag(hero)
+  v.triedPins=v.triedPins or {}
+  for _,c in ipairs(offers) do c.skipPin=v.triedPins[c.name] end
+  local pending=v.pending
+  if pending then
+   local confirmed=false
+   if pending.kind=="pin" then
+    for _,c in ipairs(offers) do if c.name==pending.name and c.fixed then confirmed=true end end
+   elseif pending.kind=="roll" then confirmed=#offers>=3 and sig~=pending.sig and (pending.cost==0 or gold<=pending.gold-pending.cost)
+   elseif pending.kind=="life" then confirmed=gold<=pending.gold-pending.cost
+   else confirmed=items~=pending.items and (pending.cost==0 or gold<=pending.gold-pending.cost) end
+   if confirmed and pending.kind=="roll" then
+    if pending.cost==0 then v.used=(v.used or 0)+1 end
+    v.stable=nil
+   end
+   if confirmed then v.pending=nil nextTick=t+0.55 return tell("Действие подтверждено") end
+   if t-pending.time>3 then
+    if pending.kind=="pin" then v.pending=nil v.pinFailed=true tell("Закрепление не подтверждено")
+    elseif pending.kind=="roll" then pause("Лавка не обновилась") else pause("Стоп · нет подтверждения") end
+   end
+   return
+  end
+  if #offers<1 or #offers>4 or t-v.start<0.7 then return tell("Карточек · "..#offers) end
+  local budget=gold-reserve:Get()
+  local function send(q,kind,cost,name,card,row)
+   if not usable(q) or cost>0 and cost>budget or not valid(box) then return end
+   v.pending={kind=kind,cost=cost,gold=gold,items=items,sig=sig,name=name,time=t}
+   tell("Жду подтверждения")
+   if kind=="buy" then
+    local hud=Panorama.GetPanelByName("DotaHud",false)
+    local command=[=[(function(slot,idx,wanted,cost){
+            var root=$.GetContextPanel().FindChildTraverse("CustomUIRoot");
+            if(!root || !root.BHasClass("ShopIsOpen"))return;
+            var box=root.FindChildTraverse("BasicItemsContainer");
+            if(!box || slot>=box.GetChildCount())return;
+            var card=box.GetChild(slot);
+            if(!card)return;
+            function find(p,id,d){
+                if(!p || d>10)return null;
+                if(p.id===id || p.BHasClass(id))return p;
+                for(var j=0;j<p.GetChildCount();j++){var v=find(p.GetChild(j),id,d+1);if(v)return v;}
+                return null;
+            }
+            var name=find(card,"BasicItemName",0),rows=card.FindChildTraverse("ItemComponentContainer");
+            if(!name || String(name.text||"").replace(/<[^>]*>/g,"").trim().toLowerCase()!==wanted || !rows || idx>=rows.GetChildCount())return;
+            var row=rows.GetChild(idx),gold=find(row,"BasicItemGoldLabel",0);
+            if(!row || row.BHasClass("OwnedItem") || row.BHasClass("RecipeLocked") || row.visible===false || row.enabled===false || row.BHasClass("Disabled") || row.BHasClass("Locked"))return;
+            if(cost===0 && (!gold || !/^\s*0\s*$/.test(String(gold.text)) || !row.BHasClass("IsRecipe") || row.BHasClass("RecipeLocked")))return;
+            if(!gold || Number(String(gold.text||"").replace(/[^0-9]/g,""))!==cost)return;
+            $.DispatchEvent("Activated",row,"mouse");
+        })(]=]..card.slot..","..row.idx..","..string.format("%q",card.name)..","..cost..");"
+    if not valid(hud) or Engine.RunScript(command,hud)==false then pause("Стоп · клик отклонён") end
+    return
+   end
+   local js=[[(function(){
+    var p=$.GetContextPanel();
+    if(!p||p.visible===false||p.enabled===false||p.BHasClass("Disabled")||p.BHasClass("OwnedItem"))return;
+    var top=p;
+    while(top && top.id!=="CustomUIRoot")top=top.GetParent();
+    if(!top||!top.BHasClass("ShopIsOpen"))return;
+    $.DispatchEvent("Activated",p,"mouse");
+   })();]]
+   if Engine.RunScript(js,q)==false then pause("Стоп · команда отклонена") end
+  end
+  local root=Panorama.GetPanelByName("DotaHud",false):FindChildTraverse("CustomUIRoot")
+  local manual=once>t and opened
+  if not opened then once=0 end
+  if manual then once=0 end
+  if not opened and lives:Get() and not v.life then
+   local life=root:FindChildTraverse("LifeItem")
+   if usable(life) then
+    local _,_,cost=inspect(life)
+    if cost and cost<=budget then v.life=true return send(life,"life",cost) end
+   end
+  end
+  if not guide:Get() then return tell("Закуп по гайду выключен") end
+  local best,hold,match,canRoll=choose(h,owned,offers,budget,partial:Get(),aug:Get())
+  if pin:Get() and hold and not opened then
+   local c=hold.card
+   local hud=Panorama.GetPanelByName("DotaHud",false)
+   if not valid(hud) then return tell("Жду интерфейс") end
+   v.triedPins[c.name]=true
+   local js=[=[(function(i,wanted,remove){
             var hud=$.GetContextPanel();
             var root=hud.FindChildTraverse("CustomUIRoot");
             if(!root || !root.BHasClass("ShopIsOpen")) return;
@@ -9319,650 +9169,349 @@ end
                 }
                 return null;
             }
-            var b=find(c,"LockButton","ItemLockButton",0);
+            var b=find(c,"LockButton","ItemLockButton",0)||find(c,"LockButton","LockButton",0);
             if(!b)return;
-            b.RemoveClass("H4PinSent");
-            b.RemoveClass("H4PinBlocked");
-            b.AddClass("H4PinSeen");
             var t=find(c,"BasicItemName","BasicItemName",0);
             if(!t || String(t.text||"").replace(/<[^>]*>/g,"").trim().toLowerCase()!==wanted)return;
             var fixed=c.BHasClass("IsPinned") || c.BHasClass("Locked") || c.BHasClass("Pinned") || b.BHasClass("Locked") || b.BHasClass("IsPinned");
             if(fixed!==remove || b.visible===false || b.enabled===false || b.BHasClass("Disabled")){
-                b.AddClass("H4PinBlocked");return;
             }
             $.DispatchEvent("Activated",b,"mouse");
-            b.AddClass("H4PinSent");
-        })(]=]..index..","..string.format("%q",target:lower())..","..tostring(removing)..");"
-        local ok,result=pcall(Engine.RunScript,js,hud)
-        if not ok or result==false then pinError="Ошибка нажатия кнопки" end
-        if removing then
-            verifyOff={name=target:lower(),index=index}
-            show(pinError or "Проверяю открепление")
-        end
+        })(]=]..c.slot..","..string.format("%q",c.name)..",false);"
+   v.pending={kind="pin",name=c.name,time=t}
+   tell("Закрепляю · "..c.name)
+   if Engine.RunScript(js,hud)==false then v.pending=nil v.pinFailed=true end
+   return
+  end
+  if best and free then
+   local r=best.row
+   if opened and not manual then return tell("К покупке · "..r.cost.." / "..budget) end
+   if price(r.p,0)==r.cost then return send(r.p,"buy",r.cost,best.card.name,best.card,r) end
+  end
+  if not free then return tell("Нет места в инвентаре") end
+  if opened and hold and pin:Get() then return tell("Закреплю при закрытии меню") end
+  if v.pinFailed then return tell("Закрепление не подтверждено") end
+  if not free then return tell("Нет места в инвентаре") end
+  if not canRoll then
+   v.stable=nil
+   return tell(match and "Жду закрепления или золота" or "Нет свободных карточек")
+  end
+  if match and not reroll:Get() then return tell("Жду золото · бюджет "..budget) end
+  if reroll:Get() or paid:Get() then
+   if v.stable~=sig then v.stable=sig v.since=t return end
+   if t-v.since<0.7 then return end
+   if #offers<3 or not known then return tell("Не все карточки распознаны") end
+   local hud=Panorama.GetPanelByName("DotaHud",false)
+   local q=root:FindChildTraverse("RerollItem")
+   if not valid(q) then return tell("Не вижу кнопку обновления") end
+   if not usable(q) then return tell("Обновление недоступно") end
+   local _,gratis,cost=inspect(q,true)
+   if match and not gratis then return tell("Жду золото · цели закреплены") end
+   local amount,why=rollCost(gratis,cost,v.used or 0,v.spent or 0,budget,reroll:Get(),limit:Get(),paid:Get(),cap:Get())
+   if not amount then return tell(why) end
+   if opened then return tell("Обновление · "..amount.." зол.") end
+   if amount>0 and Player.GetTotalGold(pl)-amount<reserve:Get() then return end
+   v.spent=(v.spent or 0)+amount
+   v.pending={kind="roll",sig=sig,time=t,cost=amount,gold=gold}
+   tell("Жду смены карточек")
+   if Engine.RunScript([=[
+(function(expected){
+ var hud=$.GetContextPanel(),root=hud.FindChildTraverse("CustomUIRoot");
+ if(!root||!root.BHasClass("ShopIsOpen"))return;
+ var p=root.FindChildTraverse("RerollItem"),target=null,free=false,blocked=false,price=null;
+ if(!p||p.visible===false||p.enabled===false||p.BHasClass("Disabled"))return;
+ function scan(q,d){
+  if(!q||d>10||q.visible===false)return;
+  var type=q.paneltype||"",id=q.id||"";
+  if(d>0&&(/^(Button|TextButton)$/.test(type)||/button|btn/i.test(id))&&!/help|info|tooltip|cancel/i.test(id)&&!target)target=q;
+  var s=String(q.text||"").replace(/<[^>]*>/g,"").trim();
+  if(/бесплатно|\bfree\b/i.test(s))free=true;
+  if(/\(\s*0\s*\)/.test(s))blocked=true;
+  var m=s.match(/(?:^|:)\s*(\d[\d\s]*)$/);
+  if(m){
+   var value=Number(m[1].replace(/\s/g,""));
+   if(expected===0 && value<10){}else if(value!==expected)blocked=true;
+   else price=value;
+  }else if(/\d{2,}/.test(s))blocked=true;
+  for(var i=0;i<q.GetChildCount();i++)scan(q.GetChild(i),d+1);
+ }
+ scan(p,0);
+ if(blocked||(expected===0?!free:(free||price!==expected)))return;
+ target=target||p;
+ if(target.enabled===false||target.BHasClass("Disabled"))return;
+ $.DispatchEvent("Activated",target,"mouse");
+})(]=]..amount..");",hud)==false then pause("Обновление отклонено") end
+   return
+  end
+  tell("Нет доступных целей")
+ end
+ local function tickBuy()
+  if not auto:Get() and not visit then tell("Автозакуп выключен") return end
+  local ok,err=pcall(step)
+  if not ok then
+   visit=visit or {}
+   pause("Стоп · ошибка чтения")
+   if Log then Log.Write("[ShopV2] "..tostring(err)) end
+  end
+ end
+ local function planBag(h,slots)
+  local goals,parts,owned={},{},{}
+  for _,item in pairs(slots) do if item.key then owned[item.key]=true end end
+  local function visit(k,goal,seen)
+   if seen[k] or not book[k] then return end
+   seen[k]=true
+   for _,variant in ipairs(book[k][5] or {}) do
+    for _,id in ipairs(variant) do
+     parts[id]=parts[id] or goal
+     visit(id,goal,seen)
     end
-    local function price(p,d)
-        if d>9 or not valid(p) or p:GetPanelType()=="DOTADarkCarnivalAugmentDetails" then return end
-        if p:GetID()=="BasicItemGoldLabel" or p:HasClass("BasicItemGoldLabel") then
-            return tonumber((p:GetText() or ""):gsub("[^0-9]",""),10)
-        end
-        for i=0,p:GetChildCount()-1 do
-            local n=price(p:GetChild(i),d+1)
-            if n then return n end
-        end
+   end
+  end
+  for i,k in ipairs(h[11]) do
+   goals[k]=i
+   if not owned[k] then visit(k,k,{}) end
+  end
+  local boots={boots=true,power_treads=true,phase_boots=true,arcane_boots=true,tranquil_boots=true,travel_boots=true,travel_boots_2=true,guardian_greaves=true,boots_of_bearing=true}
+  local starter={wraith_band=true,bracer=true,null_talisman=true}
+  local empty,weak,strong,sell
+  local function name(k) return book[k] and book[k][1] or "предмета" end
+  for i=1,9 do
+   local it=slots[i]
+   if not it then
+    if i<=6 then empty=empty or i end
+   else
+    local k,id=it.key,it.id
+    it.rank=0
+    if boots[id] or id:find("boots",1,true) or id:find("treads",1,true) then
+     it.why="Оставить · обувь"
+    elseif goals[k] then
+     it.rank=300-goals[k]
+     it.why="Оставить · по гайду"
+    elseif parts[k] then
+     it.rank=100
+     it.why="Для "..name(parts[k])
+    elseif k and starter[id] then
+     it.rank=1
+     it.why="Стартовый · вне сборки"
+     if not sell or i>6 and sell<=6 then sell=i end
+    else
+     it.why=k and "Вне гайда · проверить" or "Нет данных · оставить"
     end
-    local function cardTotal(p,d)
-        if d>9 or not valid(p) or p:GetID()=="ItemComponentContainer" then return end
-        if p:GetID()=="TreeCostLabel" or p:HasClass("TreeCostLabel") then
-            local digits=(p:GetText() or ""):gsub("<[^>]+>",""):gsub("[^0-9]","")
-            return tonumber(digits)
-        end
-        for i=0,p:GetChildCount()-1 do
-            local n=cardTotal(p:GetChild(i),d+1)
-            if n then return n end
-        end
+    it.priority=it.rank
+    if it.rank==100 then
+     if starter[id] then it.priority=20
+     elseif book[k] and book[k][5] and #book[k][5]>0 then it.priority=120 end
     end
-    local baseCosts
-    local function rowFor(card,k,preview)
-        if title(card)~=current or locked(card) then return end
-        local rows=card:FindChildTraverse("ItemComponentContainer")
-        if not valid(rows) then return end
-        local count=0
-        for i=0,rows:GetChildCount()-1 do
-            local row=rows:GetChild(i)
-            if valid(row) then
-                count=count+1
-                if count==k then
-                    if not preview and (row:HasClass("Disabled") or row:HasClass("RecipeLocked") or row:HasClass("Locked")) then return end
-                    local text=scan(row,nil,0)
-                    if names[k]:find("^item_recipe_") then
-                        if not row:HasClass("IsRecipe") then return end
-                    else
-                        if row:HasClass("OwnedItem") or row:HasClass("IsRecipe") then return end
-                        if preview then
-                            local best
-                            for j=k,#parts do
-                                if text:find(parts[j],1,true) and (not best or #parts[j]>#parts[best]) then best=j end
-                            end
-                            if not best then return end
-                            for _,arr in ipairs({names,parts,baseCosts}) do arr[k],arr[best]=arr[best],arr[k] end
-                        elseif not text:find(parts[k],1,true) then return end
-                    end
-                    local n=price(row,0)
-                    if not n then
-                        local plain=text:match("(%d+)%s*$")
-                        if plain and tonumber(plain)==baseCosts[k] then n=tonumber(plain) end
-                    end
-                    if not n or n<=0 then return end
-                    if preview then costs[k]=n elseif n~=costs[k] then return end
-                    return row,i
-                end
-            end
-        end
+    if i<=6 and it.rank>0 and (not weak or it.priority<slots[weak].priority) then weak=i end
+    if i>6 and it.rank>1 and (not strong or it.priority>slots[strong].priority) then strong=i end
+   end
+  end
+  local target=empty or weak
+  if not strong or not target or not empty and slots[strong].priority<=slots[target].priority then strong=nil end
+  return strong,target,not empty and sell or nil
+ end
+ local function setupBag()
+  local panel=Menu.Create("Miscellaneous","Other","Dark Carnival","Лавка V2","Inventory advice")
+  panel:ForceLocalization("Инвентарь · рекомендации")
+  local sw=panel:Switch("Показывать советы",true)
+  local arrange=panel:Switch("Автоперестановка",false)
+  arrange:ToolTip("При закрытом меню переносит предмет из рюкзака в свободный слот или меняет с менее приоритетным по гайду. Не продаёт вещи. Собранные компоненты важнее стартовых. Примочки не учитываются.")
+  local feedback=panel:Label("Статус перестановки")
+  feedback:Visible(false)
+  local details=panel:Switch("Показать все слоты",false)
+  local summary=panel:Label("Ожидаю героя в забеге")
+  local move=panel:Label("Совет по слотам")
+  local sale=panel:Label("Проверить перед продажей")
+  local reason=panel:Label("Причина рекомендации")
+  local rows,cache,lastIcon={},{},{}
+  for i=1,9 do
+   rows[i]=panel:Label("Inventory advice "..i)
+
+  end
+  local function icon(w,path,color)
+   local key=path or color
+   if lastIcon[w]==key then return end
+   if cache[key]==nil then
+    local ok,id=pcall(function()
+     if path then return Render.LoadImage("panorama/images/"..path.."_png.vtex_c") end
+     local svg='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="7" fill="'..color..'"/></svg>'
+     return Render.LoadSvgString(svg,Vec2(48,48),"ccbag65"..color:sub(2))
+    end)
+    cache[key]=ok and id and id~=0 and id or false
+   end
+   if cache[key] then
+    if pcall(function() w:ImageHandle(cache[key]) end) then lastIcon[w]=key end
+   elseif path then icon(w,nil,"#888888") end
+  end
+  local function put(w,s)
+   w:Visible(s~=nil)
+   if s then w:ForceLocalization(s) end
+  end
+  local function reset(text)
+   put(summary,text)
+   for _,w in ipairs({move,sale,reason}) do put(w) end
+   for i,w in ipairs(rows) do put(w) end
+  end
+  reset("Ожидаю героя в забеге")
+  local waiting,failed,stable,readyAt,lastHero
+  local function showState(msg)
+   put(feedback,msg)
+  end
+  local function arrangeSlots(hero,slots,from,to)
+   local time=os.clock()
+   local function uid(i) return slots[i] and Entity.GetIndex(slots[i].item) or -1 end
+   local id=Entity.GetIndex(hero)
+   if id~=lastHero then waiting,failed,stable=nil,nil,nil lastHero=id end
+   if waiting then
+    local q=waiting
+    if uid(q.to)==q.source and uid(q.from)==q.dest then
+     waiting=nil stable=nil
+     return showState("Готово · слот "..q.to)
     end
-    local function inventory(hero)
-        local result={}
-        for slot=0,16 do
-            local it=NPC.GetItemByIndex(hero,slot)
-            if it and Entities.Contains(it) then
-                local id=Entity.GetIndex(it)
-                result[id]={item=it,name=Ability.GetName(it),slot=slot}
-            end
-        end
-        return result
+    if time<q.deadline then return showState("Проверяю обмен") end
+    failed=q.key waiting=nil
+   end
+   if not from then stable=nil return showState(nil) end
+   local key=table.concat({from,to,uid(from),uid(to)},":")
+   if failed==key then return showState("Обмен не подтверждён") end
+   if Menu.Opened() or swapBusy() or (visit and visit.pending) or not Entity.IsAlive(hero) then
+    stable=nil return showState("Ожидаю · в слот "..to)
+   end
+   if stable~=key then stable=key readyAt=time+1 return end
+   if time<readyAt then return end
+   local player=Players.GetLocal()
+   if not player then return end
+   waiting={from=from,to=to,source=uid(from),dest=uid(to),key=key,deadline=time+3}
+   local ok,result=pcall(function()
+    return Player.PrepareUnitOrders(player,Enum.UnitOrder.DOTA_UNIT_ORDER_MOVE_ITEM,to-1,Vector(),slots[from].item,
+     Enum.PlayerOrderIssuer.DOTA_ORDER_ISSUER_PASSED_UNIT_ONLY,hero,false,false,false,false)
+   end)
+   if not ok or result==false then failed=key waiting=nil return showState("Обмен отклонён") end
+   showState("Переношу в слот "..to)
+  end
+  local function update()
+   if not arrange:Get() then
+    waiting,failed,stable=nil,nil,nil
+    showState(nil)
+    if not sw:Get() then return reset() end
+   end
+   if Engine.GetLevelNameShort()~="camp" then lastHero=nil showState(nil) return reset("Ожидаю героя в забеге") end
+   local hero=Heroes.GetLocal()
+   local h=hero and byHero[(NPC.GetUnitName(hero) or ""):gsub("^npc_dota_hero_","")]
+   if not h then showState(nil) return reset("Нет гайда для героя") end
+   local slots,a,b={},0,0
+   for i=1,9 do
+    local item=NPC.GetItemByIndex(hero,i-1)
+    if item and Entities.Contains(item) then
+     local id=(Ability.GetName(item) or ""):gsub("^item_","")
+     local k=byID[id]
+     slots[i]={item=item,key=k,id=id,name=k and book[k][1] or id:gsub("_"," ")}
+     if i<=6 then a=a+1 else b=b+1 end
     end
-    local recipesToCheck={
-        {"item_aether_lens","item_boots","item_force_staff"},
-        {"item_aether_lens","item_keen_optic","item_ultimate_orb"},
-        {"item_ancient_janggo","item_ring_of_tarrasque","item_tranquil_boots"},
-        {"item_arcane_boots","item_mekansm","item_recipe_guardian_greaves"},
-        {"item_armlet","item_phase_boots","item_recipe_berserkers_sabatons"},
-        {"item_basher","item_dragon_lance","item_recipe_abyssal_blade"},
-        {"item_belt_of_strength","item_blade_of_alacrity","item_recipe_dragon_lance"},
-        {"item_belt_of_strength","item_boots","item_gloves"},
-        {"item_belt_of_strength","item_headdress","item_recipe_ancient_janggo","item_wind_lace"},
-        {"item_belt_of_strength","item_mithril_hammer","item_recipe_basher"},
-        {"item_belt_of_strength","item_ogre_axe","item_recipe_sange"},
-        {"item_belt_of_strength","item_recipe_necronomicon","item_staff_of_wizardry"},
-        {"item_blade_of_alacrity","item_boots_of_elves","item_recipe_yasha"},
-        {"item_blade_of_alacrity","item_broadsword","item_recipe_specialists_array"},
-        {"item_blade_of_alacrity","item_ogre_axe","item_point_booster","item_staff_of_wizardry"},
-        {"item_blade_of_alacrity","item_recipe_diffusal_blade","item_robe"},
-        {"item_blades_of_attack","item_boots","item_chainmail"},
-        {"item_blades_of_attack","item_buckler","item_lifesteal","item_ring_of_basilius"},
-        {"item_blades_of_attack","item_claymore","item_recipe_lesser_crit"},
-        {"item_blades_of_attack","item_cloak","item_orb_of_venom","item_pers"},
-        {"item_blades_of_attack","item_fluffy_hat","item_recipe_falcon_blade","item_sobi_mask"},
-        {"item_blades_of_attack","item_gloves","item_helm_of_iron_will","item_recipe_armlet"},
-        {"item_blight_stone","item_chainmail","item_sobi_mask"},
-        {"item_blight_stone","item_mithril_hammer","item_mithril_hammer"},
-        {"item_blight_stone","item_orb_of_frost","item_slippers","item_slippers"},
-        {"item_blink","item_eagle","item_recipe_swift_blink"},
-        {"item_blink","item_mystic_staff","item_recipe_arcane_blink"},
-        {"item_blink","item_reaver","item_recipe_overwhelming_blink"},
-        {"item_blitz_knuckles","item_claymore","item_shadow_amulet"},
-        {"item_blitz_knuckles","item_demon_edge","item_quarterstaff","item_recipe_monkey_king_bar"},
-        {"item_blitz_knuckles","item_robe","item_sobi_mask"},
-        {"item_blood_grenade","item_mantle","item_mantle","item_recipe_bloodslinger","item_sobi_mask"},
-        {"item_boots","item_boots_of_elves","item_gloves"},
-        {"item_boots","item_gloves","item_robe"},
-        {"item_boots","item_recipe_arcane_boots","item_ring_of_basilius","item_wizard_hat"},
-        {"item_boots","item_recipe_travel_boots"},
-        {"item_boots","item_ring_of_regen","item_wind_lace"},
-        {"item_branches","item_branches","item_magic_stick","item_recipe_magic_wand"},
-        {"item_broadsword","item_broadsword","item_pers","item_quelling_blade","item_recipe_bfury"},
-        {"item_broadsword","item_ogre_axe","item_void_stone"},
-        {"item_broadsword","item_recipe_blade_mail","item_splintmail"},
-        {"item_buckler","item_helm_of_iron_will","item_recipe_crimson_guard","item_vanguard"},
-        {"item_buckler","item_hyperstone","item_platemail","item_recipe_assault"},
-        {"item_chainmail","item_headdress","item_recipe_mekansm"},
-        {"item_chainmail","item_oblivion_staff","item_recipe_witch_blade"},
-        {"item_chainmail","item_pavise","item_recipe_solar_crest","item_wind_lace"},
-        {"item_chainmail","item_recipe_essence_distiller","item_urn_of_shadows","item_wizard_hat"},
-        {"item_chasm_stone","item_mithril_hammer","item_reaver"},
-        {"item_chasm_stone","item_platemail","item_recipe_shivas_guard","item_splintmail"},
-        {"item_chasm_stone","item_point_booster","item_recipe_gungir","item_rod_of_atos"},
-        {"item_circlet","item_gauntlets","item_recipe_bracer"},
-        {"item_circlet","item_mantle","item_recipe_null_talisman"},
-        {"item_circlet","item_recipe_urn_of_shadows","item_ring_of_protection","item_sobi_mask"},
-        {"item_circlet","item_recipe_wraith_band","item_slippers"},
-        {"item_claymore","item_lifesteal","item_reaver"},
-        {"item_claymore","item_oblivion_staff","item_recipe_orchid"},
-        {"item_cloak","item_ogre_axe","item_recipe_eternal_shroud","item_vitality_booster"},
-        {"item_cloak","item_recipe_pipe","item_ring_of_tarrasque","item_shawl"},
-        {"item_crown","item_helm_of_iron_will","item_recipe_helm_of_the_dominator"},
-        {"item_crown","item_kaya","item_recipe_meteor_hammer"},
-        {"item_crown","item_magic_wand","item_recipe_holy_locket"},
-        {"item_crown","item_point_booster","item_recipe_dagon","item_wizard_hat"},
-        {"item_crown","item_recipe_consecrated_wraps","item_shawl","item_vitality_booster"},
-        {"item_cyclone","item_mystic_staff","item_recipe_wind_waker"},
-        {"item_dagon","item_recipe_dagon"},
-        {"item_dagon_2","item_recipe_dagon"},
-        {"item_dagon_3","item_recipe_dagon"},
-        {"item_dagon_4","item_recipe_dagon"},
-        {"item_demon_edge","item_invis_sword","item_recipe_silver_edge"},
-        {"item_demon_edge","item_lesser_crit","item_recipe_greater_crit"},
-        {"item_demon_edge","item_relic"},
-        {"item_diadem","item_pers","item_recipe_phylactery"},
-        {"item_diadem","item_recipe_manta","item_yasha"},
-        {"item_diadem","item_recipe_spirit_vessel","item_urn_of_shadows"},
-        {"item_diffusal_blade","item_eagle","item_recipe_disperser"},
-        {"item_dragon_lance","item_echo_sabre"},
-        {"item_dragon_lance","item_force_staff","item_recipe_hurricane_pike"},
-        {"item_dragon_lance","item_orb_of_venom","item_recipe_hydras_breath","item_specialists_array"},
-        {"item_eagle","item_quarterstaff","item_talisman_of_evasion"},
-        {"item_energy_booster","item_pers","item_platemail","item_recipe_lotus_orb"},
-        {"item_energy_booster","item_point_booster","item_vitality_booster"},
-        {"item_energy_booster","item_recipe_aeon_disk","item_vitality_booster"},
-        {"item_energy_booster","item_recipe_aether_lens","item_void_stone"},
-        {"item_famango","item_famango","item_famango"},
-        {"item_fluffy_hat","item_recipe_force_staff","item_staff_of_wizardry"},
-        {"item_fluffy_hat","item_recipe_pavise","item_ring_of_protection","item_wizard_hat"},
-        {"item_fluffy_hat","item_recipe_veil_of_discord","item_robe","item_voodoo_mask"},
-        {"item_force_staff","item_phylactery","item_recipe_caduceus"},
-        {"item_gauntlets","item_gauntlets","item_recipe_soul_ring","item_ring_of_protection"},
-        {"item_ghost","item_recipe_crellas_crozier","item_soul_booster"},
-        {"item_ghost","item_recipe_ethereal_blade","item_ultimate_orb"},
-        {"item_gloves","item_mithril_hammer","item_recipe_maelstrom"},
-        {"item_gloves","item_recipe_hand_of_midas"},
-        {"item_great_famango","item_great_famango"},
-        {"item_heavens_halberd","item_recipe_skypiercer","item_sange","item_talisman_of_evasion"},
-        {"item_helm_of_iron_will","item_ogre_axe","item_recipe_heavens_halberd"},
-        {"item_helm_of_the_dominator","item_recipe_helm_of_the_overlord","item_ultimate_orb"},
-        {"item_hyperstone","item_hyperstone"},
-        {"item_hyperstone","item_maelstrom","item_recipe_mjollnir"},
-        {"item_kaya","item_recipe_trident","item_sange","item_yasha"},
-        {"item_kaya","item_recipe_trident","item_sange_and_yasha"},
-        {"item_kaya","item_sange"},
-        {"item_kaya","item_yasha"},
-        {"item_kaya_and_sange","item_recipe_trident","item_yasha"},
-        {"item_lesser_crit","item_phylactery"},
-        {"item_lifesteal","item_quarterstaff"},
-        {"item_meteor_hammer","item_recipe_starforge","item_ultimate_orb"},
-        {"item_mithril_hammer","item_ogre_axe","item_recipe_black_king_bar"},
-        {"item_mystic_staff","item_recipe_devastator","item_witch_blade"},
-        {"item_mystic_staff","item_recipe_sheepstick","item_tiara_of_selemene"},
-        {"item_necronomicon","item_recipe_necronomicon"},
-        {"item_necronomicon_2","item_recipe_necronomicon"},
-        {"item_oblivion_staff","item_orchid","item_recipe_bloodthorn"},
-        {"item_orb_of_frost","item_ultimate_orb","item_ultimate_orb"},
-        {"item_pers","item_recipe_sphere","item_ultimate_orb"},
-        {"item_phylactery","item_soul_booster"},
-        {"item_point_booster","item_recipe_wraith_pact","item_vladmir"},
-        {"item_quelling_blade","item_recipe_iron_talon","item_ring_of_protection"},
-        {"item_reaver","item_recipe_heart","item_ring_of_tarrasque"},
-        {"item_recipe_buckler","item_ring_of_protection"},
-        {"item_recipe_cyclone","item_staff_of_wizardry","item_void_stone","item_wind_lace"},
-        {"item_recipe_glimmer_cape","item_shadow_amulet","item_shawl"},
-        {"item_recipe_headdress","item_ring_of_regen"},
-        {"item_recipe_kaya","item_robe","item_staff_of_wizardry"},
-        {"item_recipe_octarine_core","item_soul_booster","item_tiara_of_selemene"},
-        {"item_recipe_refresher","item_ring_of_tarrasque","item_tiara_of_selemene"},
-        {"item_recipe_ring_of_basilius","item_sobi_mask"},
-        {"item_recipe_rod_of_atos","item_staff_of_wizardry","item_vitality_booster"},
-        {"item_recipe_travel_boots","item_travel_boots"},
-        {"item_recipe_trident","item_sange","item_yasha_and_kaya"},
-        {"item_recipe_ultimate_scepter_2","item_ultimate_scepter"},
-        {"item_relic","item_splintmail"},
-        {"item_relic","item_talisman_of_evasion"},
-        {"item_ring_of_health","item_vitality_booster"},
-        {"item_ring_of_health","item_void_stone"},
-        {"item_ring_of_protection","item_talisman_of_evasion","item_wind_lace"},
-        {"item_sange","item_vanguard","item_wind_lace"},
-        {"item_sange","item_yasha"},
-        {"item_soul_booster","item_veil_of_discord"},
-        {"item_splintmail","item_vladmir","item_voodoo_mask"},
-        {"item_ward_dispenser","item_ward_dispenser"},
-        {"item_ward_dispenser","item_ward_observer"},
-        {"item_ward_dispenser","item_ward_sentry"},
-        {"item_ward_observer","item_ward_sentry"},
-    }
-    local function conflict(plan,held)
-        local incoming={}
-        for _,id in ipairs(plan[1]) do
-            if held[id] then return true end
-            incoming[id]=(incoming[id] or 0)+1
-        end
-        for _,recipe in ipairs(recipesToCheck) do
-            local used,old,new={},false,false
-            local complete=true
-            for _,id in ipairs(recipe) do
-                used[id]=(used[id] or 0)+1
-                if used[id]>(held[id] or incoming[id] or 0) then complete=false break end
-                if held[id] then old=true else new=true end
-            end
-            if complete and old and new then return true end
-        end
-        return false
-    end
-    local function begin()
-        local box=shop()
-        if not box then return stop("Открой лавку Балагана") end
-        if next(releases) then return stop("Дождись открепления") end
-        local wanted={}
-        for name in pairs(targets) do wanted[name:lower()]=true end
-        local missing={}
-        for name in pairs(wanted) do missing[name]=true end
-        for i=0,box:GetChildCount()-1 do
-            local card=box:GetChild(i)
-            local name=title(card)
-            if valid(card) and card:FindChildTraverse("ItemComponentContainer") and (not name or name=="") then return stop("Не вижу названия") end
-            if wanted[name] then missing[name]=nil end
-        end
-        if next(targets) and not next(missing) then return stop("Все цели уже в лавке") end
-        local hero,player=Heroes.GetLocal(),Players.GetLocal()
-        if not hero or not player then return stop("Нет героя") end
-        local money=Player.GetTotalGold(player)
-        local inv=inventory(hero)
-        local free,held=9,{}
-        for _,v in pairs(inv) do
-            if v.slot<=8 then free=free-1 end
-            if v.slot<=14 then held[v.name]=(held[v.name] or 0)+1 end
-        end
-        local index,total,why
-        local unknown,columns={},{}
-        local slot=source:Get()
-        for i=0,box:GetChildCount()-1 do
-            local c=box:GetChild(i)
-            if valid(c) and title(c) and c:FindChildTraverse("ItemComponentContainer") then
-                columns[#columns+1]=i
-            end
-        end
-        if slot>#columns then return stop("В лавке столбиков · "..#columns) end
-        for column,i in ipairs(columns) do
-            local c=box:GetChild(i)
-            current=title(c)
-            local plan=plans[current]
-            if current and (slot==0 or slot==column) then
-                if locked(c) or wanted[current] then
-                    why=why or "Карточка защищена"
-                elseif not plan then
-                    unknown[#unknown+1]=tostring(column)
-                elseif conflict(plan,held) then
-                    why="Совпадает с вещами · "..column
-                else
-                    names,baseCosts,parts,costs={},{},{},{}
-                    for j,v in ipairs(plan[1]) do names[j]=v baseCosts[j]=plan[2][j] parts[j]=plan[3][j] end
-                    local ready=true
-                    total=0
-                    for j=1,#names do
-                        if not rowFor(c,j,true) then
-                            why="Слот "..column.." · "..(parts[j] or "рецепт")
-                            ready=false break
-                        end
-                        total=total+costs[j]
-                    end
-                    if ready then
-                        local high=false
-                        for j,n in ipairs(costs) do if n>baseCosts[j]*3 then high=true end end
-                        local listed=cardTotal(c,0)
-                        if (listed and total~=listed) or (high and not listed) then
-                            why="Проверь сумму · "..column
-                        elseif free<#names+(#parts==#names and 1 or 0) then why="Нет места"
-                        elseif money<total then why="Нужно "..total.." зол."
-                        elseif not rowFor(c,1) then why="Покупка недоступна"
-                        else index=i break end
-                    end
-                end
-            end
-        end
-        if not index then
-            if #unknown>0 and (not why or why=="Карточка защищена") then why="Нет схемы · слоты "..table.concat(unknown,", ") end
-            return stop(why or "Проверь номер карточки")
-        end
-        if not (Item and Item.IsCombineLocked and Item.GetPurchaseTime and Item.IsSellable and Item.GetCost and Player.PrepareUnitOrders and Enum.UnitOrder.DOTA_UNIT_ORDER_SET_ITEM_COMBINE_LOCK and Enum.UnitOrder.DOTA_UNIT_ORDER_SELL_ITEM) then return stop("Нет доступа к проверке вещей") end
-        state={index=index,hero=hero,player=player,base=inv,initial=money,money=money,own={},phase="buy",k=1,start=os.clock(),time=GameRules.GetGameTime()}
-    end
-    local function issue(s,it,order)
-        return Player.PrepareUnitOrders(s.player,order,nil,Vector(order==Enum.UnitOrder.DOTA_UNIT_ORDER_SET_ITEM_COMBINE_LOCK and 1 or 0,0,0),it,Enum.PlayerOrderIssuer.DOTA_ORDER_ISSUER_PASSED_UNIT_ONLY,s.hero,false,false,false,true,"hotab4_swap")
-    end
-    local function retryLock(s,obj)
-        local hud=Panorama.GetPanelByName("DotaHud",false)
-        if not valid(hud) then return end
-        local js=[=[(function(hero,slot,item){
-            if(Players.GetPlayerHeroEntityIndex(Players.GetLocalPlayer())!==hero ||
-               Entities.GetItemInSlot(hero,slot)!==item)return;
-            Game.PrepareUnitOrders({OrderType:dotaunitorder_t.DOTA_UNIT_ORDER_SET_ITEM_COMBINE_LOCK,
-                AbilityIndex:item,TargetIndex:1,Position:[1,0,0],UnitIndex:hero,
-                OrderIssuer:PlayerOrderIssuer_t.DOTA_ORDER_ISSUER_PASSED_UNIT_ONLY,ShowEffects:false});
-        })(]=]..Entity.GetIndex(s.hero)..","..obj.slot..","..obj.id..");"
-        Engine.RunScript(js,hud)
-    end
-    local function activateRow(s,rowIndex,amount)
-        local js=[=[(function(slot,idx,wanted,cost){
-            var root=$.GetContextPanel().FindChildTraverse("CustomUIRoot");
-            if(!root || !root.BHasClass("ShopIsOpen"))return;
-            var box=root.FindChildTraverse("BasicItemsContainer");
-            if(!box || slot>=box.GetChildCount())return;
-            var card=box.GetChild(slot);
-            if(!card || card.BHasClass("IsPinned") || card.BHasClass("Locked"))return;
-            function find(p,id,d){
-                if(!p || d>10)return null;
-                if(p.id===id || p.BHasClass(id))return p;
-                for(var j=0;j<p.GetChildCount();j++){var v=find(p.GetChild(j),id,d+1);if(v)return v;}
-                return null;
-            }
-            var name=find(card,"BasicItemName",0),rows=card.FindChildTraverse("ItemComponentContainer");
-            if(!name || String(name.text||"").replace(/<[^>]*>/g,"").trim().toLowerCase()!==wanted || !rows || idx>=rows.GetChildCount())return;
-            var row=rows.GetChild(idx),gold=find(row,"BasicItemGoldLabel",0);
-            if(!row || row.visible===false || row.enabled===false || row.BHasClass("Disabled") || row.BHasClass("Locked"))return;
-            if(cost===0 && (!gold || !/^\s*0\s*$/.test(String(gold.text)) || !row.BHasClass("IsRecipe") || row.BHasClass("RecipeLocked")))return;
-            if(gold && Number(String(gold.text||"").replace(/[^0-9]/g,""))!==cost)return;
-            $.DispatchEvent("Activated",row,"mouse");
-        })(]=]..s.index..","..rowIndex..","..string.format("%q",current)..","..amount..");"
-        local hud=Panorama.GetPanelByName("DotaHud",false)
-        if not valid(hud) or Engine.RunScript(js,hud)==false then return false end
-        return true
-    end
-    local zeroRecipes={
-        ["aghanim's scepter"]="item_recipe_ultimate_scepter",
-        ["bloodstone"]="item_recipe_bloodstone",
-        ["butterfly"]="item_recipe_butterfly",
-        ["desolator"]="item_recipe_desolator",
-        ["echo sabre"]="item_recipe_echo_sabre",
-        ["eye of skadi"]="item_recipe_skadi",
-        ["harpoon"]="item_recipe_harpoon",
-        ["kaya and sange"]="item_recipe_kaya_and_sange",
-        ["khanda"]="item_recipe_angels_demise",
-        ["mage slayer"]="item_recipe_mage_slayer",
-        ["mask of madness"]="item_recipe_mask_of_madness",
-        ["moon shard"]="item_recipe_moon_shard",
-        ["nullifier"]="item_recipe_nullifier",
-        ["oblivion staff"]="item_recipe_oblivion_staff",
-        ["orb of corrosion"]="item_recipe_orb_of_corrosion",
-        ["pelt of the old wolf"]="item_recipe_pelt_of_the_old_wolf",
-        ["perseverance"]="item_recipe_pers",
-        ["radiance"]="item_recipe_radiance",
-        ["ristul's devotion"]="item_recipe_ristuls_devotion",
-        ["sange and yasha"]="item_recipe_sange_and_yasha",
-        ["satanic"]="item_recipe_satanic",
-        ["shadow blade"]="item_recipe_invis_sword",
-        ["soul booster"]="item_recipe_soul_booster",
-        ["vanguard"]="item_recipe_vanguard",
-        ["vladmir's offering"]="item_recipe_vladmir",
-        ["yasha and kaya"]="item_recipe_yasha_and_kaya",
-    }
-    local function freeRecipe(card)
-        if locked(card) then return end
-        local rows=card:FindChildTraverse("ItemComponentContainer")
-        if not valid(rows) then return end
-        local owned=0
-        for i=0,rows:GetChildCount()-1 do
-            local row=rows:GetChild(i)
-            if valid(row) then
-                if row:HasClass("IsRecipe") then
-                    if owned==#names and price(row,0)==0 and not row:HasClass("Disabled")
-                        and not row:HasClass("RecipeLocked") and not row:HasClass("Locked") then return i end
-                    return
-                end
-                if not row:HasClass("OwnedItem") then return end
-                owned=owned+1
-            end
-        end
-    end
-    local function tick()
-        if requested then requested=false begin() end
-        local s=state
-        if not s then return end
-        local now=os.clock()
-        local box=shop()
-        if not box or Heroes.GetLocal()~=s.hero or Players.GetLocal()~=s.player then return stop("Стоп · проверь инвентарь") end
-        local card=box:GetChild(s.index)
-        local gold=Player.GetTotalGold(s.player)
-        local inv=inventory(s.hero)
-        local k=s.k
-        if s.phase=="sold" and not inv[s.own[k].id] and gold==s.money+costs[k] then
-            s.own[k]=nil s.money=gold s.k=k+1 s.phase="sell"
-            if costs[s.k]==0 and s.own[s.k] and not inv[s.own[s.k].id] then s.own[s.k]=nil end
-            if s.k>#names or not s.own[s.k] then
-                if gold~=s.initial then return stop("Проверь золото") end
-                if s.complete then nextCheck=nil end
-                if s.complete and valid(card) and scan(card,"ItemComponentContainer",0):find("%a") and title(card) and title(card)~=current then return stop("Заменено · золото возвращено") end
-                return stop(s.reason or "Возврат · проверь лавку")
-            end
-            return
-        end
-        if now-s.start>7 or GameRules.GetGameTime()-s.time>7 then return stop("Таймаут · проверь вещи") end
-        for id,v in pairs(s.base) do
-            if not inv[id] or inv[id].item~=v.item or inv[id].name~=v.name then return stop("Инвентарь изменился") end
-        end
-        local fresh,unexpected,scroll
-        local lastBuy=s.phase=="bought" and k==#names
-        local finishing=lastBuy or s.phase=="waitCard" or s.complete
-        local newTitle=finishing and title(card)
-        local changed=newTitle and newTitle~="" and newTitle~=current
-        for id,v in pairs(inv) do
-            if not s.base[id] then
-                local known=false
-                for _,obj in pairs(s.own) do
-                    if obj.id==id and obj.name==v.name and Item.GetPurchaseTime(v.item)==obj.time then
-                        known=true
-                        obj.item=v.item
-                        break
-                    end
-                end
-                if not known then
-                    if s.phase=="bought" and not fresh and v.name==names[k] and v.slot<=8 then
-                        fresh=v fresh.id=id
-                    elseif finishing and (s.zeroSent or changed) and not scroll and v.name
-                        and v.name==zeroRecipes[current] and v.slot<=8 and Item.GetCost(v.item)==0 then
-                        scroll=v
-                        scroll.id=id
-                    else
-                        unexpected=v
-                    end
-                end
-            end
-        end
-        if unexpected then
-            s.unstable=s.unstable or now
-            if now-s.unstable<0.6 then show("Сверяю инвентарь") return end
-            local name=tostring(unexpected.name or "?"):gsub("^item_","")
-            local reason="Слот "..(unexpected.slot+1).." · "..name
-            if Log then pcall(Log.Write,"[Swap] "..current.." "..s.phase.." "..reason.." expected "..tostring(names[k])) end
-            return stop(reason)
-        end
-        s.unstable=nil
-        local function halt(reason)
-            return stop(reason..(s.own[1] and " · проверь вещи" or ""))
-        end
-        if s.phase=="sold" then return end
-        if s.phase=="bought" then
-            if fresh and gold==s.money-costs[k] then
-                local purchased=Item.GetPurchaseTime(fresh.item)
-                if not purchased or purchased<s.time-0.2 or purchased>GameRules.GetGameTime()+0.2 then return stop("Проверь время покупки") end
-                fresh.time=purchased s.own[k]=fresh s.money=gold
-                if k==1 then
-                    s.phase="lock" s.sent=now show("Отключаю сборку")
-                    if not Item.IsCombineLocked(fresh.item) then issue(s,fresh.item,Enum.UnitOrder.DOTA_UNIT_ORDER_SET_ITEM_COMBINE_LOCK) end
-                elseif k==#names then
-                    s.phase="waitCard" s.sent=now show("Жду смены карточки")
-                else s.k=k+1 s.phase="buy" s.sent=now end
-            elseif now-s.sent>1.3 then
-                if not fresh and gold==s.money then return halt("Покупка не прошла") end
-                return stop("Проверь покупку вручную")
-            end
-            return
-        end
-        if gold~=s.money then return stop("Изменилось золото · стоп") end
-        if s.phase=="sell" then
-            if not s.complete then return halt("Нет подтверждения") end
-            local obj=s.own[k]
-            local found=inv[obj.id]
-            if not found or found.item~=obj.item or found.name~=names[k] or found.slot>8
-                or NPC.GetItemByIndex(s.hero,found.slot)~=obj.item or Item.GetPurchaseTime(obj.item)~=obj.time
-                or not Item.IsSellable(obj.item) or (Item.GetCost(obj.item)~=costs[k] and Item.GetCost(obj.item)~=baseCosts[k] and not (names[k]=="item_headdress" and Item.GetCost(obj.item)==425)) then return stop("Проверь продажу вручную") end
-            s.phase="sold"
-            show("Возврат · "..k)
-            issue(s,obj.item,Enum.UnitOrder.DOTA_UNIT_ORDER_SELL_ITEM)
-            return
-        end
-        if s.own[1] then
-            if not inv[s.own[1].id] then return stop("Проверь первый предмет") end
-            if not Item.IsCombineLocked(s.own[1].item) then
-                if s.phase=="lock" and not s.cancel then
-                    if now-s.sent>=0.65 and not s.retried then
-                        s.retried=true
-                        show("Жду блокировки сборки")
-                        pcall(retryLock,s,s.own[1])
-                    end
-                    if now-s.sent<2.8 then return end
-                end
-                return halt("Сборка включена")
-            end
-            if s.phase=="lock" then
-                show("Сборка отключена")
-                s.phase="buy" s.k=2 s.sent=now return
-            end
-            if s.phase=="waitCard" then
-                if now-s.sent<0.12 then return end
-                local changed=title(card)
-                if not changed or changed=="" or changed==current then
-                    if changed==current and #parts==#names and not s.zeroSent and not s.cancel then
-                        local idx=freeRecipe(card)
-                        if idx then
-                            for j=1,#names do
-                                local obj=s.own[j]
-                                if not obj or not inv[obj.id] or inv[obj.id].item~=obj.item then return halt("Состав изменился") end
-                            end
-                            s.zeroSent=true s.sent=now
-                            show("Рецепт за 0")
-                            if not activateRow(s,idx,0) then return halt("Нет нажатия за 0") end
-                            return
-                        end
-                    end
-                    if now-s.sent<1.6 then return end
-                    if s.zeroSent then return halt("Нет ответа на рецепт") end
-                    return halt("Нет смены карточки")
-                end
-                for j=1,#names do
-                    local obj=s.own[j]
-                    local v=obj and inv[obj.id]
-                    if not v or v.item~=obj.item or v.name~=names[j] or v.slot>8
-                        or Item.GetPurchaseTime(v.item)~=obj.time or not Item.IsSellable(v.item) then
-                        return halt("Состав изменился")
-                    end
-                end
-                if scroll and s.zeroSent and Item.IsSellable(scroll.item) then
-                    local t=Item.GetPurchaseTime(scroll.item)
-                    if t and t>=s.time-0.2 and t<=GameRules.GetGameTime()+0.2 then
-                        scroll.time=t
-                        local n=#names+1
-                        names[n]=scroll.name costs[n]=0 baseCosts[n]=0 s.own[n]=scroll
-                    end
-                end
-                s.complete=true s.k=1 s.phase="sell"
-                show("Карточка сменилась")
-                return
-            end
-        end
-        for j=1,k-1 do
-            if not s.own[j] or not inv[s.own[j].id] then return stop("Компонент исчез · стоп") end
-        end
-        if s.cancel then return halt("Замена отключена") end
-        local row,rowIndex=rowFor(card,k)
-        if not row then
-            if s.sent and now-s.sent<1.4 then return end
-            return halt("Нет строки "..k)
-        end
-        s.phase="bought" s.sent=now
-        show("Покупка · "..k.." из "..#names)
-        if not activateRow(s,rowIndex,costs[k]) then return halt("Не удалось нажать") end
-    end
-    local function requestSwap()
-        if master:Get() and not state and not requested then requested=true show("Проверяю лавку") end
-    end
-    local btn=group:Button("Заменить один раз",requestSwap,false,1.0)
-    local swapKey=group:Bind("Клавиша замены",Enum.ButtonCode.KEY_F6,"\u{f11c}")
-    swapKey:ToolTip("Одна замена за нажатие при открытой лавке и закрытом меню Umbrella.")
-    local held=nil
-    local function pollKey()
-        local down=not not swapKey:IsDown()
-        local pressed=down and held==false
-        held=down
-        if not pressed or not master:Get() or state or requested or Menu.Opened() then return end
-        if shop() then requestSwap() end
-    end
-    btn:ToolTip("Одна попытка даже без целей. Автовыбор берёт первую подходящую незакреплённую карточку. Отключи автозакуп. Не закрывай лавку и не трогай вещи до завершения. При сбое до смены карточки компоненты остаются в инвентаре. Возможны расходы.")
-    local guideOK,updateBuild=pcall(makeGuide)
-    if not guideOK and Log then Log.Write(tostring(updateBuild)) end
-    local previous
-    local function toggle()
-        local enabled=master:Get()
-        if not enabled then
-            requested=false releases={} attempts={}
-            if state then state.cancel=true end
-        end
-        if previous~=enabled then
-            previous=enabled
-            for _,control in ipairs({filter,status,picker,selected,clear,pin,source,info,label,btn,swapKey}) do
-                pcall(function() control:Visible(enabled or state~=nil) end)
-            end
-            lastPin=nil nextCheck=nil
-            if enabled and not state then show("Замена по кнопке") end
-        end
-        return enabled or state~=nil
-    end
-    master:SetCallback(toggle)
-    toggle()
-    return function()
-        local enabled=toggle()
-        pcall(pollKey)
-        if guideOK then pcall(updateBuild,master:Get()) end
-        if not enabled then return end
-        if state and state.cancel then previous=nil end
-        if not state then
-            local ok,result=pcall(refresh,requested)
-            if not ok or result==false then if requested then show("Ошибка фильтра") end requested=false return end
-            if not requested then local success=pcall(watch) if not success then info:ForceLocalization("Ошибка чтения лавки") end return end
-        end
-        local ok,err=pcall(tick)
-        if not ok then stop("Сбой · проверь инвентарь") if Log then Log.Write("[Swap] "..tostring(err)) end end
-    end
+   end
+   local from,to,candidate=planBag(h,slots)
+   if arrange:Get() then arrangeSlots(hero,slots,from,to) end
+   if not sw:Get() then return reset() end
+   local full=details:Get()
+   put(summary,"Слоты "..a.."/6 · Рюкзак "..b.."/3")
+   put(move,not full and from and ("Из сумки "..(from-6).." → слот "..to.." · "..slots[from].name) or nil)
+   put(sale,not full and candidate and ("К продаже? · "..slots[candidate].name) or nil)
+   put(reason,not full and candidate and "Проверь примочки" or nil)
+   if candidate then sale:ToolTip("Стартовый предмет вне сборки. Проверь примочки перед продажей.") end
+   for i,w in ipairs(rows) do
+    local it=slots[i]
+    if full and it then
+     local prefix=i<=6 and tostring(i) or "Р"..(i-6)
+     local tag="Проверить"
+     if i==from then tag="→ слот "..to
+     elseif i==candidate then tag="Продать?"
+     elseif it.rank==100 then tag="→ "..it.why:gsub("^Для ","")
+     elseif it.rank>100 or it.why:find("обувь") then tag="Оставить" end
+     local name=it.name
+     if utf8.len(name.." "..tag)>23 and it.rank==100 and i~=from then tag="Компонент" end
+     if utf8.len(name.." "..tag)>23 then
+      local pos=utf8.offset(name,22-utf8.len(tag))
+      if pos then name=name:sub(1,pos-1).."…" end
+     end
+     put(w,prefix.." · "..name.." "..tag)
+     icon(w,it.key or ("items/"..it.id))
+     local extra=i==candidate and " · Проверь примочки" or ""
+     if i==from and slots[to] then extra=" · В сумку — "..slots[to].name end
+     w:ToolTip((i<=6 and "Слот "..i or "Рюкзак "..(i-6)).." · "..it.name.." · "..it.why..extra)
+    else put(w) end
+   end
+  end
+  local nextTime=0
+  return function()
+   if os.clock()<nextTime then return end
+   nextTime=os.clock()+0.5
+   do
+    local ok=pcall(update)
+    if not ok then reset("Не удалось прочитать слоты") end
+   end
+  end
+ end
+ local bagOK,bagTick=pcall(setupBag)
+ local prev=combo.OnFrame
+ combo.OnFrame=function(...)
+  if prev then prev(...) end
+  tickBuy()
+  if bagOK then pcall(bagTick) end
+  local ok,err=pcall(draw)
+  if not ok and last~="Ошибка чтения лавки" then
+   status("Ошибка чтения лавки")
+   if Log then Log.Write("[Shop V2] "..tostring(err)) end
+  end
+ end
 end
-local ok,poll=pcall(setupSwap)
-if ok then
-    local prev=combo.OnFrame
-    combo.OnFrame=function(...) if prev then prev(...) end poll() end
-elseif Log then Log.Write(tostring(poll)) end
+local okShop,shopErr=pcall(setupShopV2)
+if not okShop and Log then Log.Write(tostring(shopErr)) end
+
+local function showLock(unlock,close)
+    local g=PAGES.group("Замена","Swap access")
+    g:ForceLocalization("Управление доступом")
+    local title=g:Label("Доступ ограничен")
+    local a=g:Label("Идёт закрытое тестирование.")
+    local prompt="Введите ключ для разблокировки."
+    local b=g:Label(prompt)
+    local input=g:Input("Ключ доступа","","\u{f084}")
+    input:Set("")
+    local remember=g:Switch("Запомнить ключ",false)
+    local button,lock
+    local function icon(open,err)
+        local ok=pcall(function()
+            local shape=err and '<path d="M5 5L19 19M19 5L5 19" stroke="#ff4545" stroke-width="4" stroke-linecap="round"/>' or
+              '<path d="M7 12V8a5 5 0 0 1 10 0'..(open and '' or 'v4')..'" fill="none" stroke="COLOR" stroke-width="3"/><rect x="3" y="10" width="18" height="12" rx="3" fill="COLOR"/><circle cx="12" cy="16" r="2" fill="#141414"/>'
+            local svg='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">'..shape:gsub("COLOR",open and "#4cd88b" or "#ff4545")..'</svg>'
+            local img=Render.LoadSvgString(svg,Vec2(48,48),"cc53_"..(err and "error" or open and "open" or "lock"))
+            assert(img and img~=0)
+            title:ImageHandle(img)
+        end)
+        if not ok then pcall(function() title:Icon(err and "\u{f00d}" or open and "\u{f09c}" or "\u{f023}") end) end
+    end
+    local function display(open,err)
+        title:ForceLocalization(err or (open and "Доступ открыт" or "Доступ ограничен"))
+        icon(open,err)
+        for _,w in ipairs({a,b,input,remember,button}) do w:Visible(not open) end
+        lock:Visible(open)
+    end
+    local function attempt(saved)
+        local value=tostring(input:Get() or ""):gsub("%s",""):upper()
+        input:Set("")
+        if not saved and value=="" then display(false,"Введите ключ доступа.") return end
+        local ok,reason=unlock(value,saved,remember:Get())
+        display(ok,reason)
+    end
+    button=g:Button("Разблокировать",function() attempt(false) end,false,1.0)
+    lock=g:Button("Заблокировать",function()
+        close()
+        input:Set("")
+        remember:Set(false)
+        display(false)
+    end,false,1.0)
+    display(false)
+    return function() attempt(true) end
+end
+showLock(function() return false,"Нужна тестовая версия." end,function() end)
 end
 return combo
